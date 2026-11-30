@@ -4191,14 +4191,22 @@ void CompilerWGSL::emit_instruction(const Instruction &instruction)
 		if (get<SPIRType>(ops[0]).vecsize > 1)
 			emit_binary_op(ops[0], ops[1], ops[2], ops[3], "&");
 		else
+		{
+			// SPIR-V does not short circuit, but && does, which would make control dependent
+			// expressions (e.g. subgroup operations) in the right operand conditional.
+			flush_control_dependent_expressions(current_emitting_block->self);
 			emit_binary_op(ops[0], ops[1], ops[2], ops[3], "&&");
+		}
 		break;
 
 	case OpLogicalOr:
 		if (get<SPIRType>(ops[0]).vecsize > 1)
 			emit_binary_op(ops[0], ops[1], ops[2], ops[3], "|");
 		else
+		{
+			flush_control_dependent_expressions(current_emitting_block->self);
 			emit_binary_op(ops[0], ops[1], ops[2], ops[3], "||");
+		}
 		break;
 
 	case OpShiftLeftLogical:
