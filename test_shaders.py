@@ -1084,11 +1084,24 @@ def test_shader_hlsl(stats, shader, args, paths):
     regression_check(shader, hlsl, args)
     remove_file(spirv)
 
+def test_unsupported_shader_wgsl(shader, args, paths):
+    # These shaders use features which WGSL lacks, so compilation must fail with an explanation.
+    spirv_path = create_temporary()
+    subprocess.check_call([paths.spirv_as, '--preserve-numeric-ids', '--target-env', 'vulkan1.1', '-o', spirv_path, shader])
+    result = subprocess.run([paths.spirv_cross, '--entry', 'main', spirv_path, '--wgsl'], capture_output=True, text=True)
+    remove_file(spirv_path)
+    if result.returncode == 0 or 'is not supported in WGSL' not in result.stderr:
+        print(result.stderr)
+        raise RuntimeError('Expected shader to be rejected as unsupported: ' + shader)
+
 def test_shader_wgsl(stats, shader, args, paths):
     joined_path = os.path.join(shader[0], shader[1])
     print('Testing WGSL shader:', joined_path)
     is_spirv = shader_is_spirv(shader[1])
     noopt = shader_is_noopt(shader[1])
+    if '.unsupported.' in shader[1]:
+        test_unsupported_shader_wgsl(joined_path, args, paths)
+        return
     spirv, wgsl = cross_compile_wgsl(joined_path, is_spirv, args.opt and (not noopt), args.force_no_external_validation, args.iterations, paths)
     regression_check(shader, wgsl, args)
     remove_file(spirv)

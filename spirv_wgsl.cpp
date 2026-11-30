@@ -4276,6 +4276,22 @@ void CompilerWGSL::emit_instruction(const Instruction &instruction)
 		break;
 	}
 
+	case OpUCountLeadingZerosINTEL:
+	case OpUCountTrailingZerosINTEL:
+	case OpAbsISubINTEL:
+	case OpAbsUSubINTEL:
+	case OpIAddSatINTEL:
+	case OpUAddSatINTEL:
+	case OpIAverageINTEL:
+	case OpUAverageINTEL:
+	case OpIAverageRoundedINTEL:
+	case OpUAverageRoundedINTEL:
+	case OpISubSatINTEL:
+	case OpUSubSatINTEL:
+	case OpIMul32x16INTEL:
+	case OpUMul32x16INTEL:
+		SPIRV_CROSS_THROW("SPV_INTEL_shader_integer_functions2 is not supported in WGSL.");
+
 	case OpBeginInvocationInterlockEXT:
 	case OpEndInvocationInterlockEXT:
 		SPIRV_CROSS_THROW("Fragment shader interlock is not supported in WGSL.");
