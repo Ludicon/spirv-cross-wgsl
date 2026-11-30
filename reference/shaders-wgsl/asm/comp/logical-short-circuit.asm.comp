@@ -1,0 +1,26 @@
+enable subgroups;
+
+struct SSBO
+{
+    v : vec3u,
+}
+
+@group(0) @binding(0) var<storage, read_write> _7 : SSBO;
+
+fn comp_main()
+{
+    let _19 = _7.v.x;
+    let _30 = _7.v.x;
+    let _21 = subgroupBroadcastFirst(_19);
+    let _29 = subgroupBroadcastFirst(_30);
+    let _33 = subgroupBroadcastFirst(_19);
+    let _34 = subgroupBroadcastFirst(_30);
+    _7.v.x = select(0u, 1u, (_21 != 40u) && (_29 != 50u));
+    _7.v.y = select(0u, 1u, (_33 != 60u) || (_34 != 70u));
+}
+
+@compute @workgroup_size(1, 1, 1)
+fn main()
+{
+    comp_main();
+}
