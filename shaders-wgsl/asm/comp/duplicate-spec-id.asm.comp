@@ -1,0 +1,38 @@
+; SPIR-V
+; Version: 1.3
+; Several specialization constants share a SpecId, one of them with another type.
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %first SpecId 3
+               OpDecorate %second SpecId 3
+               OpDecorate %third SpecId 3
+               OpDecorate %SSBO BufferBlock
+               OpMemberDecorate %SSBO 0 Offset 0
+               OpMemberDecorate %SSBO 1 Offset 4
+               OpDecorate %buf Binding 0
+               OpDecorate %buf DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+        %int = OpTypeInt 32 1
+      %first = OpSpecConstant %uint 1
+     %second = OpSpecConstant %uint 1
+      %third = OpSpecConstant %int 1
+      %int_0 = OpConstant %int 0
+      %int_1 = OpConstant %int 1
+       %SSBO = OpTypeStruct %uint %int
+%_ptr_Uniform_SSBO = OpTypePointer Uniform %SSBO
+        %buf = OpVariable %_ptr_Uniform_SSBO Uniform
+%_ptr_Uniform_uint = OpTypePointer Uniform %uint
+%_ptr_Uniform_int = OpTypePointer Uniform %int
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+        %sum = OpIAdd %uint %first %second
+       %ptr0 = OpAccessChain %_ptr_Uniform_uint %buf %int_0
+               OpStore %ptr0 %sum
+       %ptr1 = OpAccessChain %_ptr_Uniform_int %buf %int_1
+               OpStore %ptr1 %third
+               OpReturn
+               OpFunctionEnd
