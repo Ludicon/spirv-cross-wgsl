@@ -1,0 +1,30 @@
+; SPIR-V
+; Version: 1.6
+; Only the X size is specialized. Y and Z are plain constants.
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main" %buf
+               OpExecutionModeId %main LocalSizeId %size_x %uint_2 %uint_3
+               OpDecorate %size_x SpecId 0
+               OpDecorate %SSBO Block
+               OpMemberDecorate %SSBO 0 Offset 0
+               OpDecorate %buf Binding 0
+               OpDecorate %buf DescriptorSet 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+       %uint = OpTypeInt 32 0
+     %size_x = OpSpecConstant %uint 1
+     %uint_1 = OpConstant %uint 1
+     %uint_2 = OpConstant %uint 2
+     %uint_3 = OpConstant %uint 3
+     %uint_0 = OpConstant %uint 0
+       %SSBO = OpTypeStruct %uint
+%_ptr_StorageBuffer_SSBO = OpTypePointer StorageBuffer %SSBO
+        %buf = OpVariable %_ptr_StorageBuffer_SSBO StorageBuffer
+%_ptr_StorageBuffer_uint = OpTypePointer StorageBuffer %uint
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+        %ptr = OpAccessChain %_ptr_StorageBuffer_uint %buf %uint_0
+               OpStore %ptr %uint_1
+               OpReturn
+               OpFunctionEnd

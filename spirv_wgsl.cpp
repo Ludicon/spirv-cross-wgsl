@@ -3192,9 +3192,15 @@ void CompilerWGSL::emit_entry_point_wrapper()
 	{
 		SpecializationConstant wg_x, wg_y, wg_z;
 		get_work_group_size_specialization_constants(wg_x, wg_y, wg_z);
-		string x = wg_x.id ? to_name(wg_x.id) : convert_to_string(execution.workgroup_size.x);
-		string y = wg_y.id ? to_name(wg_y.id) : convert_to_string(execution.workgroup_size.y);
-		string z = wg_z.id ? to_name(wg_z.id) : convert_to_string(execution.workgroup_size.z);
+		// With LocalSizeId, the sizes which are not specialized are constants, which workgroup_size.x/y/z do not have.
+		auto size = [&](const SpecializationConstant &wg, uint32_t index) -> string {
+			if (wg.id)
+				return to_name(wg.id);
+			return convert_to_string(get_execution_mode_argument(ExecutionModeLocalSize, index));
+		};
+		string x = size(wg_x, 0);
+		string y = size(wg_y, 1);
+		string z = size(wg_z, 2);
 		statement("@compute @workgroup_size(", x, ", ", y, ", ", z, ")");
 		break;
 	}
