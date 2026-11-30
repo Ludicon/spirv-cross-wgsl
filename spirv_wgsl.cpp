@@ -978,12 +978,11 @@ bool CompilerWGSL::is_depth_texture(uint32_t id)
 	if (auto *combined = maybe_get<SPIRCombinedImageSampler>(id))
 		id = combined->image;
 
-	auto &type = expression_type(id);
-	if (is_depth_image(type, id))
+	if (is_depth_image(id))
 		return true;
 
 	if (auto *var = maybe_get_backing_variable(id))
-		return is_depth_image(get<SPIRType>(var->basetype), var->self);
+		return is_depth_image(var->self);
 
 	return false;
 }
@@ -1121,7 +1120,7 @@ string CompilerWGSL::image_type_glsl(const SPIRType &type, uint32_t id, bool)
 		            image_access_to_wgsl(type, id), ">");
 	}
 
-	bool depth = is_depth_image(type, id);
+	bool depth = is_depth_image(id);
 	if (type.image.ms)
 	{
 		if (type.image.dim != Dim2D || type.image.arrayed)
