@@ -1,0 +1,22 @@
+#version 450
+
+// Specialization constant vectors cannot be overrides in WGSL, so they are emitted inline wherever they are read.
+layout(local_size_x_id = 0, local_size_y = 2) in;
+
+layout(constant_id = 1) const uint A = 3u;
+const uvec2 V = uvec2(A, 4u);
+const uint P = V.x * V.y;
+
+layout(set = 0, binding = 0, std430) buffer SSBO
+{
+	uint product;
+	uint size;
+	uvec2 v;
+};
+
+void main()
+{
+	product = P;
+	size = gl_WorkGroupSize.x * gl_WorkGroupSize.y;
+	v = V;
+}

@@ -1,0 +1,30 @@
+struct SSBO
+{
+    product : u32,
+    size : u32,
+    v : vec2u,
+}
+
+@id(1) override A : u32 = 3u;
+override _17 : u32 = vec2u(A, 4u).x;
+override _19 : u32 = vec2u(A, 4u).y;
+override P : u32 = (_17 * _19);
+@id(0) override _24 : u32 = 1u;
+override _28 : u32 = vec3u(_24, 2u, 1u).x;
+override _29 : u32 = vec3u(_24, 2u, 1u).y;
+override _30 : u32 = (_28 * _29);
+
+@group(0) @binding(0) var<storage, read_write> _10 : SSBO;
+
+fn comp_main()
+{
+    _10.product = P;
+    _10.size = _30;
+    _10.v = vec2u(A, 4u);
+}
+
+@compute @workgroup_size(_24, 2, 1)
+fn main()
+{
+    comp_main();
+}

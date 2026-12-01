@@ -2569,6 +2569,8 @@ void CompilerWGSL::emit_constants_and_structs()
 				{
 					// Only scalars can be overrides. Composites are emitted inline as override-expressions.
 					forwarded_temporaries.insert(c.self);
+					// They cannot be bound to temporaries either, so reading them several times is expected.
+					suppressed_usage_tracking.insert(c.self);
 				}
 				emitted = true;
 			}
