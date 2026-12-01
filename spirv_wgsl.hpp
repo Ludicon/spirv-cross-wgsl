@@ -310,6 +310,8 @@ private:
 	bool requires_dual_source_blending = false;
 	bool uses_implicit_derivatives = false;
 	bool requires_non_finite_helper = false;
+	// Set while emitting a type which may be an array sized by a specialization constant.
+	bool allow_override_sized_array = false;
 	bool uses_workgroup_size_constant = false;
 
 	// Bindings assigned by resolve_binding_conflicts(), for textures/buffers/samplers and for the sampler part

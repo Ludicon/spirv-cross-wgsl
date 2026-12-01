@@ -1,0 +1,59 @@
+; An array sized by a specialization constant in a function variable.
+; SPIR-V
+; Version: 1.3
+; Generator: Khronos Glslang Reference Front End; 11
+; Bound: 31
+; Schema: 0
+               OpCapability Shader
+          %1 = OpExtInstImport "GLSL.std.450"
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+               OpSource GLSL 450
+               OpName %main "main"
+               OpName %N "N"
+               OpName %a "a"
+               OpName %SSBO "SSBO"
+               OpMemberName %SSBO 0 "o"
+               OpMemberName %SSBO 1 "i"
+               OpName %_ ""
+               OpDecorate %N SpecId 0
+               OpDecorate %SSBO Block
+               OpMemberDecorate %SSBO 0 Offset 0
+               OpMemberDecorate %SSBO 1 Offset 4
+               OpDecorate %_ Binding 0
+               OpDecorate %_ DescriptorSet 0
+               OpDecorate %gl_WorkGroupSize BuiltIn WorkgroupSize
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+        %int = OpTypeInt 32 1
+          %N = OpSpecConstant %int 4
+%_arr_float_N = OpTypeArray %float %N
+%_ptr_Function__arr_float_N = OpTypePointer Function %_arr_float_N
+       %SSBO = OpTypeStruct %float %int
+%_ptr_StorageBuffer_SSBO = OpTypePointer StorageBuffer %SSBO
+          %_ = OpVariable %_ptr_StorageBuffer_SSBO StorageBuffer
+      %int_1 = OpConstant %int 1
+%_ptr_StorageBuffer_int = OpTypePointer StorageBuffer %int
+    %float_1 = OpConstant %float 1
+%_ptr_Function_float = OpTypePointer Function %float
+      %int_0 = OpConstant %int 0
+%_ptr_StorageBuffer_float = OpTypePointer StorageBuffer %float
+       %uint = OpTypeInt 32 0
+     %v3uint = OpTypeVector %uint 3
+     %uint_1 = OpConstant %uint 1
+%gl_WorkGroupSize = OpConstantComposite %v3uint %uint_1 %uint_1 %uint_1
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+          %a = OpVariable %_ptr_Function__arr_float_N Function
+         %17 = OpAccessChain %_ptr_StorageBuffer_int %_ %int_1
+         %18 = OpLoad %int %17
+         %21 = OpAccessChain %_ptr_Function_float %a %18
+               OpStore %21 %float_1
+         %23 = OpAccessChain %_ptr_Function_float %a %int_0
+         %24 = OpLoad %float %23
+         %26 = OpAccessChain %_ptr_StorageBuffer_float %_ %int_0
+               OpStore %26 %24
+               OpReturn
+               OpFunctionEnd

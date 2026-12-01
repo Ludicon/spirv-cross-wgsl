@@ -1,0 +1,40 @@
+@id(0) override N : i32 = 4;
+override _26 : i32 = (N * 2);
+
+struct SSBO
+{
+    result : f32,
+    index : i32,
+}
+
+@group(0) @binding(0) var<storage, read_write> _43 : SSBO;
+
+var<private> gl_LocalInvocationIndex : u32;
+var<workgroup> values : array<f32, N>;
+var<workgroup> pairs : array<array<vec2f, 3>, _26>;
+
+fn read_value(i : i32) -> f32
+{
+    return values[i] + pairs[i][1].x;
+}
+
+fn comp_main()
+{
+    values[gl_LocalInvocationIndex] = f32(_43.index);
+    pairs[gl_LocalInvocationIndex][1] = vec2f(1.0f);
+    workgroupBarrier();
+    let param = _43.index;
+    _43.result = read_value(param);
+}
+
+struct SPIRV_Cross_Input
+{
+    @builtin(local_invocation_index) gl_LocalInvocationIndex : u32,
+}
+
+@compute @workgroup_size(4, 1, 1)
+fn main(stage_input : SPIRV_Cross_Input)
+{
+    gl_LocalInvocationIndex = stage_input.gl_LocalInvocationIndex;
+    comp_main();
+}

@@ -1,0 +1,20 @@
+; A whole copy of a workgroup array sized by a specialization constant.
+               OpCapability Shader
+               OpMemoryModel Logical GLSL450
+               OpEntryPoint GLCompute %main "main"
+               OpExecutionMode %main LocalSize 1 1 1
+               OpDecorate %N SpecId 0
+       %void = OpTypeVoid
+          %3 = OpTypeFunction %void
+      %float = OpTypeFloat 32
+        %int = OpTypeInt 32 1
+          %N = OpSpecConstant %int 4
+      %array = OpTypeArray %float %N
+%_ptr_Workgroup_array = OpTypePointer Workgroup %array
+          %a = OpVariable %_ptr_Workgroup_array Workgroup
+          %b = OpVariable %_ptr_Workgroup_array Workgroup
+       %main = OpFunction %void None %3
+          %5 = OpLabel
+               OpCopyMemory %b %a
+               OpReturn
+               OpFunctionEnd

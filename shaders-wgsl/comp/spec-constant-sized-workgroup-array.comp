@@ -1,0 +1,27 @@
+#version 450
+layout(local_size_x = 4) in;
+
+// WGSL allows arrays sized by overrides as the store type of workgroup variables.
+layout(constant_id = 0) const int N = 4;
+
+shared float values[N];
+shared vec2 pairs[N * 2][3];
+
+layout(set = 0, binding = 0, std430) buffer SSBO
+{
+	float result;
+	int index;
+};
+
+float read_value(int i)
+{
+	return values[i] + pairs[i][1].x;
+}
+
+void main()
+{
+	values[gl_LocalInvocationIndex] = float(index);
+	pairs[gl_LocalInvocationIndex][1] = vec2(1.0);
+	barrier();
+	result = read_value(index);
+}
