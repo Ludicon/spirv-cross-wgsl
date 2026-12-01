@@ -2533,9 +2533,11 @@ void CompilerWGSL::emit_constants_and_structs()
 	// SPIR-V allows several constants with one SpecId (glslang emits two for LocalSizeId), but WGSL does not allow
 	// duplicate @id attributes.
 	unordered_map<uint32_t, uint32_t> spec_id_to_constant;
-	// Emitting a constant which is the result of OpSpecConstantOp CompositeInsert/VectorShuffle/etc. creates new
-	// constants on the fly, so we must use the soft lock. Like MSL, we don't need to visit the new constants here,
-	// they are only referenced through the expression of the constant that created them.
+	// Use the soft loop lock, as CompilerMSL::emit_specialization_constants_and_structs does when it iterates over
+	// the same list. Emitting a constant that is the result of OpSpecConstantOp CompositeInsert creates new
+	// constants on the fly (see CompilerGLSL::constant_op_expression), which the hard lock forbids. The soft lock
+	// allows this without adding the new constants to the list we are iterating over. We don't need to visit
+	// them, because they are only referenced from the expression of the constant that created them.
 	auto loop_lock = ir.create_loop_soft_lock();
 	for (auto &id_ : ir.ids_for_constant_undef_or_type)
 	{
