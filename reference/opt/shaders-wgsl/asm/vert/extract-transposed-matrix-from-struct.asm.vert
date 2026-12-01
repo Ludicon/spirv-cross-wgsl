@@ -18,8 +18,8 @@ var<private> _entryPointOutput_Color : vec4f;
 
 fn vert_main()
 {
-    gl_Position = vec4f(PosL, 1.0f) * gInstanceData_1._data[bitcast<u32>(gl_InstanceIndex)].MATRIX_MVP;
-    _entryPointOutput_Color = gInstanceData_1._data[bitcast<u32>(gl_InstanceIndex)].Color;
+    gl_Position = vec4f(PosL, 1.0f) * gInstanceData_1._data[gl_InstanceIndex].MATRIX_MVP;
+    _entryPointOutput_Color = gInstanceData_1._data[gl_InstanceIndex].Color;
 }
 
 struct SPIRV_Cross_Input

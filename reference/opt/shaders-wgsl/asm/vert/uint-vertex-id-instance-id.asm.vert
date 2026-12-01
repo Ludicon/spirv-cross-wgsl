@@ -4,7 +4,7 @@ var<private> gl_Position : vec4f;
 
 fn vert_main()
 {
-    gl_Position = vec4f(f32(bitcast<u32>(gl_VertexIndex) + bitcast<u32>(gl_InstanceIndex)));
+    gl_Position = vec4f(f32(gl_VertexIndex + gl_InstanceIndex));
 }
 
 struct SPIRV_Cross_Input

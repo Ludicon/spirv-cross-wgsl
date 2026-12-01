@@ -10,7 +10,7 @@ var<private> gl_GlobalInvocationID : vec3i;
 
 fn comp_main()
 {
-    _8.values[bitcast<i32>(gl_WorkGroupID.y)] = bitcast<i32>(gl_GlobalInvocationID.z);
+    _8.values[gl_WorkGroupID.y] = gl_GlobalInvocationID.z;
 }
 
 struct SPIRV_Cross_Input
