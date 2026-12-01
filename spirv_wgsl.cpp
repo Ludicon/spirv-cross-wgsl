@@ -862,6 +862,14 @@ string CompilerWGSL::base_type_name(const SPIRType &type)
 	return join("(base type ", uint32_t(type.basetype), ")");
 }
 
+static const char *const override_sized_array_error =
+    "An array sized by a specialization constant, other than as a workgroup variable, is not supported in WGSL.";
+
+static bool is_override_sized_array(const SPIRType &type)
+{
+	return !type.array.empty() && !type.array_size_literal.back();
+}
+
 string CompilerWGSL::type_to_glsl(const SPIRType &type, uint32_t id)
 {
 	if (is_physical_pointer(type))
@@ -873,6 +881,12 @@ string CompilerWGSL::type_to_glsl(const SPIRType &type, uint32_t id)
 	if (!type.array.empty())
 	{
 		auto &element = get<SPIRType>(type.parent_type);
+		// WGSL only allows an array sized by an override as the store type of a workgroup variable. Its element
+		// type cannot be sized by one.
+		bool allowed = allow_override_sized_array;
+		allow_override_sized_array = false;
+		if (!type.array_size_literal.back() && !allowed)
+			SPIRV_CROSS_THROW(override_sized_array_error);
 		string elem = type_to_glsl(element, id);
 		if (!type.array_size_literal.back())
 			return join("array<", elem, ", ", to_expression(type.array.back()), ">");
@@ -1203,7 +1217,9 @@ string CompilerWGSL::address_space(StorageClass storage) const
 string CompilerWGSL::ptr_type(const SPIRType &pointee, StorageClass storage, uint32_t id)
 {
 	string space = address_space(storage);
+	allow_override_sized_array = storage == StorageClassWorkgroup;
 	string base = type_to_glsl(pointee, id);
+	allow_override_sized_array = false;
 	if (space == "storage")
 		return join("ptr<storage, ", base, ", read_write>");
 	return join("ptr<", space, ", ", base, ">");
@@ -1232,7 +1248,9 @@ string CompilerWGSL::variable_decl(const SPIRVariable &variable)
 		break;
 	}
 
+	allow_override_sized_array = variable.storage == StorageClassWorkgroup;
 	string type_name = type_to_glsl(type, variable.self);
+	allow_override_sized_array = false;
 	if (variable_is_atomic(variable.self))
 		type_name = wrap_atomic(type, type_name, atomic_variable_key(variable.self));
 	string initializer;
@@ -4106,8 +4124,19 @@ void CompilerWGSL::emit_instruction(const Instruction &instruction)
 		break;
 	}
 
+	case OpCopyMemory:
+	{
+		if (is_override_sized_array(get_pointee_type(expression_type(ops[0]))))
+			SPIRV_CROSS_THROW(override_sized_array_error);
+		CompilerGLSL::emit_instruction(instruction);
+		break;
+	}
+
 	case OpLoad:
 	{
+		// The value would be declared without a type, so type_to_glsl() does not see it.
+		if (is_override_sized_array(get<SPIRType>(ops[0])))
+			SPIRV_CROSS_THROW(override_sized_array_error);
 		if (is_atomic_pointer(ops[2]))
 		{
 			uint32_t result_type = ops[0];
