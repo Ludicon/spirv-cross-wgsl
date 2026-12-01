@@ -9,8 +9,8 @@ fn _main(vid : u32, iid : u32) -> vec4f
 
 fn vert_main()
 {
-    let vid = bitcast<u32>(gl_VertexIndex);
-    let iid = bitcast<u32>(gl_InstanceIndex);
+    let vid = gl_VertexIndex;
+    let iid = gl_InstanceIndex;
     let param = vid;
     let param_1 = iid;
     gl_Position = _main(param, param_1);

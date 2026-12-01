@@ -3765,6 +3765,16 @@ void CompilerWGSL::emit_vector_compare(uint32_t result_type, uint32_t id, uint32
 	}
 }
 
+// Builtin variables are declared as private variables with their SPIR-V types, and the entry point wrapper converts
+// them from and to the WGSL builtin types, so loads and stores need none of the casts GLSL's builtins require.
+void CompilerWGSL::cast_from_variable_load(uint32_t, string &, const SPIRType &)
+{
+}
+
+void CompilerWGSL::cast_to_variable_store(uint32_t, string &, const SPIRType &)
+{
+}
+
 void CompilerWGSL::emit_subgroup_op(const Instruction &i)
 {
 	const uint32_t *ops = stream(i);

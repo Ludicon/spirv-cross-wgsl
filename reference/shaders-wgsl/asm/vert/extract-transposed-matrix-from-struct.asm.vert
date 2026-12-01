@@ -42,7 +42,7 @@ fn _VS(PosL_1 : vec3f, instanceID : u32) -> V2F
 fn vert_main()
 {
     let PosL_1 = PosL;
-    let instanceID = bitcast<u32>(gl_InstanceIndex);
+    let instanceID = gl_InstanceIndex;
     let param = PosL_1;
     let param_1 = instanceID;
     let flattenTemp = _VS(param, param_1);

@@ -193,6 +193,8 @@ protected:
 	std::string constant_expression_vector(const SPIRConstant &c, uint32_t vector) override;
 	std::string non_finite_float_expression(uint32_t bits);
 	void emit_subgroup_op(const Instruction &i) override;
+	void cast_from_variable_load(uint32_t source_id, std::string &expr, const SPIRType &expr_type) override;
+	void cast_to_variable_store(uint32_t target_id, std::string &expr, const SPIRType &expr_type) override;
 	bool skip_argument(uint32_t id) const override;
 	using CompilerGLSL::variable_decl;
 
