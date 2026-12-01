@@ -2512,6 +2512,9 @@ void CompilerWGSL::emit_constants_and_structs()
 	ID workgroup_size_id = get_work_group_size_specialization_constants(wg_x, wg_y, wg_z);
 
 	bool emitted = false;
+	// SPIR-V allows several constants with one SpecId (glslang emits two for LocalSizeId), but WGSL does not allow
+	// duplicate @id attributes.
+	unordered_map<uint32_t, uint32_t> spec_id_to_constant;
 	auto loop_lock = ir.create_loop_hard_lock();
 	for (auto &id_ : ir.ids_for_constant_undef_or_type)
 	{
@@ -2540,8 +2543,25 @@ void CompilerWGSL::emit_constants_and_structs()
 				if (type.vecsize == 1 && type.columns == 1 && type.array.empty() && type.basetype != SPIRType::Struct)
 				{
 					if (has_decoration(c.self, DecorationSpecId))
-						statement("@id(", get_decoration(c.self, DecorationSpecId), ") override ", name, " : ",
-						          type_to_glsl(type), " = ", constant_expression(c), ";");
+					{
+						uint32_t spec_id = get_decoration(c.self, DecorationSpecId);
+						auto first = spec_id_to_constant.find(spec_id);
+						if (first == spec_id_to_constant.end())
+						{
+							spec_id_to_constant[spec_id] = c.self;
+							statement("@id(", spec_id, ") override ", name, " : ", type_to_glsl(type), " = ",
+							          constant_expression(c), ";");
+						}
+						else
+						{
+							// Follows the constant declared with this @id, which pipelines set.
+							auto &first_type = get<SPIRType>(get<SPIRConstant>(first->second).constant_type);
+							string value = to_name(first->second);
+							if (first_type.basetype != type.basetype)
+								value = join(type_to_glsl(type), "(", value, ")");
+							statement("override ", name, " : ", type_to_glsl(type), " = ", value, ";");
+						}
+					}
 					else
 						statement("override ", name, " : ", type_to_glsl(type), " = ", constant_expression(c), ";");
 				}
@@ -3192,9 +3212,15 @@ void CompilerWGSL::emit_entry_point_wrapper()
 	{
 		SpecializationConstant wg_x, wg_y, wg_z;
 		get_work_group_size_specialization_constants(wg_x, wg_y, wg_z);
-		string x = wg_x.id ? to_name(wg_x.id) : convert_to_string(execution.workgroup_size.x);
-		string y = wg_y.id ? to_name(wg_y.id) : convert_to_string(execution.workgroup_size.y);
-		string z = wg_z.id ? to_name(wg_z.id) : convert_to_string(execution.workgroup_size.z);
+		// With LocalSizeId, the sizes which are not specialized are constants, which workgroup_size.x/y/z do not have.
+		auto size = [&](const SpecializationConstant &wg, uint32_t index) -> string {
+			if (wg.id)
+				return to_name(wg.id);
+			return convert_to_string(get_execution_mode_argument(ExecutionModeLocalSize, index));
+		};
+		string x = size(wg_x, 0);
+		string y = size(wg_y, 1);
+		string z = size(wg_z, 2);
 		statement("@compute @workgroup_size(", x, ", ", y, ", ", z, ")");
 		break;
 	}

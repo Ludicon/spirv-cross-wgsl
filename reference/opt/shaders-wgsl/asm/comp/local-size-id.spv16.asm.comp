@@ -1,0 +1,19 @@
+@id(0) override _4 : u32 = 1u;
+
+struct _8
+{
+    _m0 : u32,
+}
+
+@group(0) @binding(0) var<storage, read_write> _2 : _8;
+
+fn comp_main()
+{
+    _2._m0 = 1u;
+}
+
+@compute @workgroup_size(_4, 2, 3)
+fn main()
+{
+    comp_main();
+}
