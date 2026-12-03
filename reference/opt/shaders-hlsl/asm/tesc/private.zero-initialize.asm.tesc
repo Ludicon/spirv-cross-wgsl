@@ -1,0 +1,100 @@
+static float _97 = 0.0f;
+static float2 _98 = 0.0f.xx;
+
+static int gl_InvocationID;
+static float gl_TessLevelOuter[4];
+static float4 vOut[3];
+static float4 vIn[3];
+
+struct SPIRV_Cross_Input
+{
+    float4 vIn : TEXCOORD0;
+};
+
+struct SPIRV_Cross_PatchConstant
+{
+    float gl_TessLevelOuter[3] : SV_TessFactor;
+    float gl_TessLevelInner : SV_InsideTessFactor;
+};
+
+struct SPIRV_Cross_Output
+{
+    float4 vOut : TEXCOORD0;
+};
+
+void tesc_main()
+{
+    int _31 = gl_InvocationID & 1;
+    float arr[2] = { 0.0f, 0.0f };
+    arr[_31] += 1.0f;
+    vOut[gl_InvocationID] = vIn[gl_InvocationID] * _97;
+    if (gl_InvocationID == 2)
+    {
+        gl_TessLevelOuter[1] = arr[0] + arr[1];
+        gl_TessLevelOuter[2] = (_97 + 1.0f) + _98.x;
+    }
+}
+
+SPIRV_Cross_PatchConstant tesc_patch_constants(InputPatch<SPIRV_Cross_Input, 3> stage_input, const OutputPatch<SPIRV_Cross_Output, 3> stage_output)
+{
+    for (int i = 0; i < 3; i++)
+    {
+        vIn[i] = stage_input[i].vIn;
+    }
+    for (int j = 0; j < 3; j++)
+    {
+        vOut[j] = stage_output[j].vOut;
+    }
+    [unroll]
+    for (int invocation = 0; invocation < 3; invocation++)
+    {
+        gl_InvocationID = invocation;
+        tesc_main();
+    }
+    SPIRV_Cross_PatchConstant patch_output;
+    patch_output.gl_TessLevelOuter[0] = gl_TessLevelOuter[0];
+    patch_output.gl_TessLevelOuter[1] = gl_TessLevelOuter[1];
+    patch_output.gl_TessLevelOuter[2] = gl_TessLevelOuter[2];
+    patch_output.gl_TessLevelInner = 0.0f;
+    return patch_output;
+}
+
+[domain("tri")]
+[partitioning("integer")]
+[outputtopology("triangle_ccw")]
+[outputcontrolpoints(3)]
+[patchconstantfunc("tesc_patch_constants")]
+SPIRV_Cross_Output main(InputPatch<SPIRV_Cross_Input, 3> stage_input, uint gl_InvocationIDIn : SV_OutputControlPointID)
+{
+    for (int i = 0; i < 3; i++)
+    {
+        vIn[i] = stage_input[i].vIn;
+    }
+    SPIRV_Cross_Output stage_output;
+    [forcecase]
+    switch (gl_InvocationIDIn)
+    {
+        case 0:
+        {
+            gl_InvocationID = 0;
+            tesc_main();
+            stage_output.vOut = vOut[0];
+            break;
+        }
+        case 1:
+        {
+            gl_InvocationID = 1;
+            tesc_main();
+            stage_output.vOut = vOut[1];
+            break;
+        }
+        default:
+        {
+            gl_InvocationID = 2;
+            tesc_main();
+            stage_output.vOut = vOut[2];
+            break;
+        }
+    }
+    return stage_output;
+}
