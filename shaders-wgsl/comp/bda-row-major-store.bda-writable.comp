@@ -1,0 +1,37 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 1) in;
+
+struct Mats
+{
+	mat2 a;
+	mat2x3 b;
+};
+
+layout(buffer_reference, std430, row_major) buffer RowMajor
+{
+	mat2 a;
+	mat2x3 b;
+	Mats s;
+};
+
+layout(set = 0, binding = 0, std430) readonly buffer SSBO
+{
+	uvec2 ptr;
+	uint index;
+	mat2 a;
+	mat2x3 b;
+	vec3 column;
+	Mats s;
+};
+
+void main()
+{
+	RowMajor r = RowMajor(ptr);
+	r.a = a;
+	r.b = b;
+	r.b[index] = column;
+	r.b[1][index] = column.x;
+	r.s = s;
+}

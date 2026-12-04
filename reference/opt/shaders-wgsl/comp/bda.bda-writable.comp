@@ -1,0 +1,110 @@
+@group(1) @binding(0) var<storage, read_write> spvBdaArena1 : array<u32>;
+@group(1) @binding(1) var<storage, read_write> spvBdaArena2 : array<u32>;
+
+fn spvBdaLoad(p : vec2u) -> u32
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { return spvBdaArena1[i]; }
+        case 2u: { return spvBdaArena2[i]; }
+        default: { return 0u; }
+    }
+}
+
+fn spvBdaStore(p : vec2u, v : u32)
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { spvBdaArena1[i] = v; }
+        case 2u: { spvBdaArena2[i] = v; }
+        default: {}
+    }
+}
+
+fn spvBdaLoad_ptr(p : vec2u) -> vec2u
+{
+    return vec2u(spvBdaLoad(p), spvBdaLoad(p + vec2u(4u, 0u)));
+}
+
+fn spvBdaLoad_vec4f(p : vec2u) -> vec4f
+{
+    return vec4f(bitcast<f32>(spvBdaLoad(p)), bitcast<f32>(spvBdaLoad(p + vec2u(4u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(8u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(12u, 0u))));
+}
+
+struct Node
+{
+    next : vec2u,
+    flag : u32,
+    value : i32,
+    data : array<vec4f, 4>,
+}
+
+struct SSBO
+{
+    head : vec2u,
+    floats : vec2u,
+    sum : i32,
+    last : vec4f,
+}
+
+struct Floats
+{
+    v : array<f32>,
+}
+
+@group(0) @binding(0) var<storage, read_write> _19 : SSBO;
+
+var<private> gl_LocalInvocationIndex : u32;
+
+fn comp_main()
+{
+    var _104 : vec2u;
+    var _105 : i32;
+    _105 = 0;
+    _104 = _19.head;
+    var _44 : i32;
+    var _56 : vec4f;
+    loop
+    {
+        let _36 = spvBdaLoad(_104 + vec2u(8u, 0u));
+        if (_36 != 0u)
+        {
+            _44 = bitcast<i32>(spvBdaLoad(_104 + vec2u(12u, 0u)));
+            let _46 = _105 + _44;
+            _56 = spvBdaLoad_vec4f(_104 + vec2u((gl_LocalInvocationIndex & 3u) * 16u + 16u, 0u));
+            _19.last = _56;
+            spvBdaStore(_104 + vec2u(36u, 0u), bitcast<u32>(f32(_46)));
+            _68 = spvBdaLoad_ptr(_104);
+            _105 = _46;
+            _104 = _68;
+            continue;
+        }
+        else
+        {
+            break;
+        }
+    }
+    _19.sum = _105;
+    let _78 = _19.floats;
+    let _83 = _78 + vec2u(gl_LocalInvocationIndex * 4u, 0u);
+    let _84 = bitcast<f32>(spvBdaLoad(_83));
+    spvBdaStore(_83, bitcast<u32>(_84 + 1.0f));
+    if (all(_104 == vec2u(0u)))
+    {
+        _19.head = _78;
+    }
+}
+
+struct SPIRV_Cross_Input
+{
+    @builtin(local_invocation_index) gl_LocalInvocationIndex : u32,
+}
+
+@compute @workgroup_size(64, 1, 1)
+fn main(stage_input : SPIRV_Cross_Input)
+{
+    gl_LocalInvocationIndex = stage_input.gl_LocalInvocationIndex;
+    comp_main();
+}

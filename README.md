@@ -590,6 +590,18 @@ To test the roundtrip path GLSL -> SPIR-V -> HLSL, `--hlsl` can be added, e.g. `
 
 To test the roundtrip path GLSL -> SPIR-V -> WGSL, `--wgsl` can be added, e.g. `./test_shaders.py --wgsl shaders-wgsl`.
 If `tint` is found in PATH (or passed with `--tint`), the generated WGSL is validated with it.
+Tags in the file name of a test shader select WGSL options:
+
+- `.resolve-binding-conflicts.`: `--wgsl-resolve-binding-conflicts`
+- `.resource-table.`: `--wgsl-resource-table 0`, with slot offsets 1000 for binding 1 and 2000 for binding 2
+- `.bda.`: `--wgsl-bda-arenas 2 1 0`
+- `.bda-writable.`: `--wgsl-bda-arenas 2 1 0 --wgsl-bda-arenas-writable`
+- `.push-immediates.`: `--wgsl-push-constants-as-immediates`
+- `.push-storage.`: `--wgsl-push-constants-as-storage`
+- `.zero-base-vertex-instance.`: `--wgsl-assume-zero-base-vertex-instance`
+- `.zero-view-index.`: `--wgsl-assume-zero-view-index`
+
+Shaders tagged `.unsupported.` must be rejected with an error saying what is not supported in WGSL.
 
 ### Updating regression tests
 

@@ -747,6 +747,18 @@ struct CLIArguments
 	bool wgsl_disallow_non_uniform_derivatives = false;
 	bool wgsl_resolve_binding_conflicts = false;
 	SmallVector<WGSLWarning> wgsl_disabled_warnings;
+	bool wgsl_resource_table = false;
+	uint32_t wgsl_resource_table_group = 0;
+	SmallVector<std::pair<uint32_t, uint32_t>> wgsl_resource_table_binding_offsets;
+	uint32_t wgsl_bda_arena_count = 0;
+	uint32_t wgsl_bda_arena_group = 1;
+	uint32_t wgsl_bda_arena_binding = 0;
+	bool wgsl_bda_arenas_writable = false;
+	bool wgsl_push_constants_as_immediates = false;
+	uint32_t wgsl_immediate_size_limit = 64;
+	bool wgsl_push_constants_as_storage = false;
+	bool wgsl_assume_zero_base_vertex_instance = false;
+	bool wgsl_assume_zero_view_index = false;
 	bool hlsl_compat = false;
 
 	bool hlsl_support_nonzero_base = false;
@@ -861,8 +873,21 @@ static void print_help_wgsl()
 	                "\t\t  ignored-builtin: builtins without a WGSL equivalent, e.g. gl_PointSize.\n"
 	                "\t\t  atomic-min-max-emulation: atomic min / max emulated with a compare-exchange loop, when the same\n"
 	                "\t\t    memory is used with both signed and unsigned atomic min / max.\n"
+	                "\t\t  zero-base-vertex-instance: BaseVertex / BaseInstance read as zero, see --wgsl-assume-zero-base-vertex-instance.\n"
 	                "\t\t  all: every warning.\n"
 	                "\t[--wgsl-disallow-non-uniform-derivatives]:\n\t\tDo not emit diagnostic(off, derivative_uniformity) for shaders which use implicit derivatives.\n"
+	                "\t[--wgsl-resource-table <group>]:\n\t\tArrays of textures and samplers in this group are not declared, but fetched from the resource table\n"
+	                "\t\twith getResource<T>(slot) (enable chromium_experimental_resource_table).\n"
+	                "\t[--wgsl-resource-table-binding-offset <binding> <offset>]:\n\t\tThe resource table slot of the array at this binding is the array index plus offset. Default offset is 0.\n"
+	                "\t\tCan be given multiple times.\n"
+	                "\t[--wgsl-bda-arenas <count> <group> <binding>]:\n\t\tSupport buffer device addresses: a pointer is a vec2u of (byte offset, arena), arena 0 being null.\n"
+	                "\t\tArena i in [1, count] is an array<u32> storage buffer at @group(group) @binding(binding + i - 1).\n"
+	                "\t[--wgsl-bda-arenas-writable]:\n\t\tDeclare the arenas read_write, which allows stores through buffer device addresses.\n"
+	                "\t[--wgsl-push-constants-as-immediates]:\n\t\tEmit push constant blocks as var<immediate> (requires immediate_address_space).\n"
+	                "\t[--wgsl-immediate-size-limit <bytes>]:\n\t\tLargest push constant block which can be emitted as immediate data. Default is 64.\n"
+	                "\t[--wgsl-push-constants-as-storage]:\n\t\tEmit push constant blocks as var<storage, read> instead of var<uniform>, keeping the std430 layout.\n"
+	                "\t[--wgsl-assume-zero-base-vertex-instance]:\n\t\tBaseVertex / BaseInstance read as zero instead of being rejected.\n"
+	                "\t[--wgsl-assume-zero-view-index]:\n\t\tViewIndex reads as zero instead of being rejected.\n"
 	);
 	// clang-format on
 }
@@ -1392,6 +1417,19 @@ static string compile_iteration(const CLIArguments &args, std::vector<uint32_t> 
 		wgsl_opts.push_constant_binding = args.wgsl_push_constant_binding;
 		wgsl_opts.allow_non_uniform_derivatives = !args.wgsl_disallow_non_uniform_derivatives;
 		wgsl_opts.resolve_binding_conflicts = args.wgsl_resolve_binding_conflicts;
+		wgsl_opts.use_resource_table = args.wgsl_resource_table;
+		wgsl_opts.resource_table_group = args.wgsl_resource_table_group;
+		for (auto &offset : args.wgsl_resource_table_binding_offsets)
+			wgsl_opts.resource_table_binding_offsets[offset.first] = offset.second;
+		wgsl_opts.bda_arena_count = args.wgsl_bda_arena_count;
+		wgsl_opts.bda_arena_group = args.wgsl_bda_arena_group;
+		wgsl_opts.bda_arena_binding = args.wgsl_bda_arena_binding;
+		wgsl_opts.bda_arenas_writable = args.wgsl_bda_arenas_writable;
+		wgsl_opts.push_constants_as_immediates = args.wgsl_push_constants_as_immediates;
+		wgsl_opts.immediate_size_limit = args.wgsl_immediate_size_limit;
+		wgsl_opts.push_constants_as_storage = args.wgsl_push_constants_as_storage;
+		wgsl_opts.assume_zero_base_vertex_instance = args.wgsl_assume_zero_base_vertex_instance;
+		wgsl_opts.assume_zero_view_index = args.wgsl_assume_zero_view_index;
 		wgsl->set_wgsl_options(wgsl_opts);
 		for (auto warning : args.wgsl_disabled_warnings)
 			wgsl->set_warning_enabled(warning, false);
@@ -1849,6 +1887,29 @@ static int main_inner(int argc, char *argv[])
 		args.wgsl_push_constant_group = parser.next_uint();
 		args.wgsl_push_constant_binding = parser.next_uint();
 	});
+	cbs.add("--wgsl-resource-table", [&args](CLIParser &parser) {
+		args.wgsl_resource_table = true;
+		args.wgsl_resource_table_group = parser.next_uint();
+	});
+	cbs.add("--wgsl-resource-table-binding-offset", [&args](CLIParser &parser) {
+		uint32_t binding = parser.next_uint();
+		uint32_t offset = parser.next_uint();
+		args.wgsl_resource_table_binding_offsets.push_back({ binding, offset });
+	});
+	cbs.add("--wgsl-bda-arenas", [&args](CLIParser &parser) {
+		args.wgsl_bda_arena_count = parser.next_uint();
+		args.wgsl_bda_arena_group = parser.next_uint();
+		args.wgsl_bda_arena_binding = parser.next_uint();
+	});
+	cbs.add("--wgsl-bda-arenas-writable", [&args](CLIParser &) { args.wgsl_bda_arenas_writable = true; });
+	cbs.add("--wgsl-push-constants-as-immediates",
+	        [&args](CLIParser &) { args.wgsl_push_constants_as_immediates = true; });
+	cbs.add("--wgsl-immediate-size-limit",
+	        [&args](CLIParser &parser) { args.wgsl_immediate_size_limit = parser.next_uint(); });
+	cbs.add("--wgsl-push-constants-as-storage", [&args](CLIParser &) { args.wgsl_push_constants_as_storage = true; });
+	cbs.add("--wgsl-assume-zero-base-vertex-instance",
+	        [&args](CLIParser &) { args.wgsl_assume_zero_base_vertex_instance = true; });
+	cbs.add("--wgsl-assume-zero-view-index", [&args](CLIParser &) { args.wgsl_assume_zero_view_index = true; });
 	cbs.add("--hlsl-enable-compat", [&args](CLIParser &) { args.hlsl_compat = true; });
 	cbs.add("--hlsl-support-nonzero-basevertex-baseinstance",
 	        [&args](CLIParser &) { args.hlsl_support_nonzero_base = true; });
