@@ -116,7 +116,9 @@ public:
 		// Bindless: arrays of textures and samplers in resource_table_group are not declared. Indexing one fetches
 		// the element from the resource table with getResource<T>(slot), where slot is the array index plus the
 		// offset of the array's binding in resource_table_binding_offsets (0 if absent). This lets several
-		// arrays with separate index spaces, e.g. textures and samplers, share one table.
+		// arrays with separate index spaces, e.g. textures and samplers, share one table. Arrays of arrays are
+		// flattened. Storage images and combined image samplers cannot be placed in the table, and the arrays can
+		// only be indexed down to single elements, not passed to functions as a whole.
 		bool use_resource_table = false;
 		uint32_t resource_table_group = 0;
 		std::unordered_map<uint32_t, uint32_t> resource_table_binding_offsets;
@@ -141,6 +143,15 @@ public:
 		// storage address space has the std430 layout of push constants, while the uniform address space needs
 		// 16-byte array strides and 16-byte aligned structs.
 		bool push_constants_as_storage = false;
+
+		// WGSL has no BaseVertex / BaseInstance builtins. By default, shaders which read them are rejected. If enabled,
+		// they read as zero, which is correct for draws without a vertex offset or first instance. See the
+		// zero-base-vertex-instance warning.
+		bool assume_zero_base_vertex_instance = false;
+
+		// WebGPU has no multiview. By default, shaders which read ViewIndex are rejected. If enabled, it reads as
+		// zero, as when rendering without a view mask.
+		bool assume_zero_view_index = false;
 	};
 
 	explicit CompilerWGSL(std::vector<uint32_t> spirv_)
@@ -354,7 +365,14 @@ private:
 	bool requires_resource_table = false;
 	bool requires_immediates = false;
 	bool is_resource_table_variable(uint32_t id) const;
-	std::string resource_table_access(uint32_t var_id, uint32_t index_id);
+	// One resource table array can hold comparison and regular samplers, and depth textures which are also read
+	// without a comparison. Values derived from its elements are comparison ones only if they reach a depth
+	// comparison, instead of whenever any element of the array does.
+	std::unordered_set<uint32_t> resource_table_ids;
+	std::unordered_set<uint32_t> resource_table_comparison_ids;
+	void analyze_resource_table_comparisons();
+	bool is_comparison_resource(uint32_t id) const;
+	std::string resource_table_access(uint32_t var_id, uint32_t result_id, const uint32_t *indices, uint32_t count);
 
 	// Matrix layout of the value a physical pointer points to, from the decorations of the enclosing struct member.
 	// Plain aggregates without default member initializers, so brace initialization also compiles as C++11.
@@ -389,6 +407,7 @@ private:
 	// declared as plain value types, without matching the memory layout (e.g. scalar block layout).
 	std::unordered_set<uint32_t> bda_only_structs;
 	void analyze_bda_structs();
+	bool bda_member_is_declared_transposed(const SPIRType &type, uint32_t index);
 
 	// Bindings assigned by resolve_binding_conflicts(), for textures/buffers/samplers and for the sampler part
 	// of combined image samplers.

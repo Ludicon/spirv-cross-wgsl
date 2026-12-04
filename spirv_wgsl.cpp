@@ -133,6 +133,7 @@ string CompilerWGSL::compile()
 	build_function_control_flow_graphs_and_analyze();
 	update_active_builtins();
 	analyze_image_and_sampler_usage();
+	analyze_resource_table_comparisons();
 	analyze_atomics();
 	if (wgsl_options.resolve_binding_conflicts)
 		resolve_binding_conflicts();
@@ -1020,9 +1021,16 @@ bool CompilerWGSL::is_depth_texture(uint32_t id)
 	return false;
 }
 
+bool CompilerWGSL::is_comparison_resource(uint32_t id) const
+{
+	if (resource_table_ids.count(id))
+		return resource_table_comparison_ids.count(id) != 0;
+	return comparison_ids.count(id) != 0;
+}
+
 bool CompilerWGSL::is_comparison_sampler(uint32_t id) const
 {
-	return id != 0 && comparison_ids.count(id) != 0;
+	return id != 0 && is_comparison_resource(id);
 }
 
 string CompilerWGSL::image_format_to_wgsl(ImageFormat fmt) const
@@ -1153,7 +1161,7 @@ string CompilerWGSL::image_type_glsl(const SPIRType &type, uint32_t id, bool)
 		            image_access_to_wgsl(type, id), ">");
 	}
 
-	bool depth = is_depth_image(id);
+	bool depth = is_comparison_resource(id);
 	if (type.image.ms)
 	{
 		if (type.image.dim != Dim2D || type.image.arrayed)
@@ -1552,6 +1560,11 @@ void CompilerWGSL::emit_function_prototype(SPIRFunction &func, const Bitset &)
 		add_local_variable_name(arg.id);
 
 		auto &type = expression_type(arg.id);
+		auto &value_type = type.pointer ? get_pointee_type(type) : type;
+		if (!value_type.array.empty() &&
+		    (value_type.basetype == SPIRType::Image || value_type.basetype == SPIRType::Sampler ||
+		     value_type.basetype == SPIRType::SampledImage))
+			SPIRV_CROSS_THROW("Passing arrays of textures and samplers to functions is not supported in WGSL.");
 		string name = CompilerGLSL::to_name(arg.id);
 
 		if (is_pointer_parameter(arg))
@@ -2084,8 +2097,9 @@ bool CompilerWGSL::variable_is_atomic(uint32_t var_id) const
 
 bool CompilerWGSL::member_is_non_native_row_major_matrix(const SPIRType &type, uint32_t index, bool)
 {
-	// Row-major matrices are declared transposed, so non-square matrices are fine.
-	return has_member_decoration(type.self, index, DecorationRowMajor);
+	// Row-major matrices are declared transposed, so non-square matrices are fine. Structs only reachable through
+	// buffer device addresses are plain value types, the arena accessors handle the memory layout.
+	return has_member_decoration(type.self, index, DecorationRowMajor) && !bda_only_structs.count(type.self);
 }
 
 static bool is_matrix_or_matrix_array(const Compiler &compiler, uint32_t type_id)
@@ -2542,9 +2556,9 @@ void CompilerWGSL::emit_struct_wgsl(SPIRType &type)
 		if (physical)
 			type_name = declared_type_to_wgsl(physical, false);
 		else
-			type_name =
-			    declared_type_to_wgsl(type.member_types[i], has_member_decoration(type.self, i, DecorationRowMajor) &&
-			                                                    is_matrix_or_matrix_array(*this, type.member_types[i]));
+			type_name = declared_type_to_wgsl(type.member_types[i],
+			                                  member_is_non_native_row_major_matrix(type, i, false) &&
+			                                      is_matrix_or_matrix_array(*this, type.member_types[i]));
 
 		if (member_is_atomic(type.self, i))
 			type_name = wrap_atomic(membertype, type_name, atomic_member_key(type.self, i));
@@ -2846,7 +2860,7 @@ void CompilerWGSL::emit_push_constant_block(const SPIRVariable &var)
 				return;
 			if (!t.array.empty())
 				SPIRV_CROSS_THROW(join("Push constant block ", to_name(var.self),
-				                       " contains an array, which is not allowed in WGSL immediate data."));
+				                       " contains an array, which is not supported in WGSL immediate data."));
 			if (t.pointer)
 				check(t.parent_type);
 			else if (t.basetype == SPIRType::Struct)
@@ -2858,8 +2872,8 @@ void CompilerWGSL::emit_push_constant_block(const SPIRVariable &var)
 		uint32_t align = 0, size = 0;
 		wgsl_layout(get_variable_data_type_id(var), false, align, size);
 		if (size > wgsl_options.immediate_size_limit)
-			SPIRV_CROSS_THROW(join("Push constant block ", to_name(var.self), " is ", size,
-			                       " bytes, which exceeds the immediate data limit of ",
+			SPIRV_CROSS_THROW(join("Push constant block ", to_name(var.self), " of ", size,
+			                       " bytes is not supported in WGSL immediate data, the limit is ",
 			                       wgsl_options.immediate_size_limit, " bytes."));
 
 		require_enable(requires_immediates);
@@ -2888,28 +2902,196 @@ bool CompilerWGSL::is_resource_table_variable(uint32_t id) const
 	       get_decoration(id, DecorationDescriptorSet) == wgsl_options.resource_table_group;
 }
 
-string CompilerWGSL::resource_table_access(uint32_t var_id, uint32_t index_id)
+string CompilerWGSL::resource_table_access(uint32_t var_id, uint32_t result_id, const uint32_t *indices,
+                                           uint32_t count)
 {
-	SPIRType element = get_variable_data_type(get<SPIRVariable>(var_id));
+	// The type of the element comes from the access chain, not the array: one table can hold both comparison and
+	// regular samplers, and depth textures which are also read without a comparison.
+	auto &array_type = get_variable_data_type(get<SPIRVariable>(var_id));
+	SPIRType element = array_type;
 	element.array.clear();
 	element.array_size_literal.clear();
 	if (element.basetype == SPIRType::SampledImage)
 		SPIRV_CROSS_THROW(join("Combined image sampler array ", to_name(var_id),
 		                       " cannot be placed in a resource table, WGSL has no combined image samplers."));
+	if (element.basetype == SPIRType::Image && element.image.sampled == 2)
+		SPIRV_CROSS_THROW(join("Storage image array ", to_name(var_id),
+		                       " in a resource table is not supported in WGSL, only textures and samplers are."));
+	if (count != uint32_t(array_type.array.size()))
+		SPIRV_CROSS_THROW(join("Resource table array ", to_name(var_id),
+		                       " must be indexed down to a single texture or sampler, using a part of it is not "
+		                       "supported in WGSL."));
 
 	auto &offsets = wgsl_options.resource_table_binding_offsets;
 	auto itr = offsets.find(get_decoration(var_id, DecorationBinding));
 	uint32_t offset = itr != offsets.end() ? itr->second : 0;
 
-	// getResource() takes an i32 or u32 index, but adding the offset requires u32.
-	string index = to_unpacked_expression(index_id);
-	if (offset)
+	string type_name = type_to_glsl(element, result_id);
+	auto is_literal_index = [&](uint32_t index_id)
+	{ return ir.ids[index_id].get_type() == TypeConstant && !ir.ids[index_id].get<SPIRConstant>().specialization; };
+	if (count == 1 && !offset && !is_literal_index(indices[0]))
+		return join("getResource<", type_name, ">(", to_unpacked_expression(indices[0]), ")");
+
+	// The slot is a constant plus a dynamic part. Arrays of arrays are flattened in row-major order, the first index
+	// selecting the outermost array. Only the outermost array can be runtime sized. getResource() takes an i32 or
+	// u32 index, but the arithmetic requires u32.
+	uint32_t constant_slot = 0;
+	string dynamic_slot;
+	for (uint32_t i = 0; i < count; i++)
 	{
-		bool is_unsigned = expression_type(index_id).basetype == SPIRType::UInt;
-		string unsigned_index = is_unsigned ? to_enclosed_unpacked_expression(index_id) : join("u32(", index, ")");
-		index = join(offset, "u + ", unsigned_index);
+		if (i > 0)
+		{
+			uint32_t dim = uint32_t(array_type.array.size()) - 1 - i;
+			if (!array_type.array_size_literal[dim] || !array_type.array[dim])
+				SPIRV_CROSS_THROW(join("Resource table array ", to_name(var_id),
+				                       " has an inner array dimension which is not a literal size."));
+			constant_slot *= array_type.array[dim];
+			if (!dynamic_slot.empty())
+				dynamic_slot = join(enclose_expression(dynamic_slot), " * ", array_type.array[dim], "u");
+		}
+
+		if (is_literal_index(indices[i]))
+		{
+			constant_slot += get<SPIRConstant>(indices[i]).scalar();
+			continue;
+		}
+		string index = expression_type(indices[i]).basetype == SPIRType::UInt ?
+		                   to_enclosed_unpacked_expression(indices[i]) :
+		                   join("u32(", to_unpacked_expression(indices[i]), ")");
+		dynamic_slot = dynamic_slot.empty() ? index : join(dynamic_slot, " + ", index);
 	}
-	return join("getResource<", type_to_glsl(element, var_id), ">(", index, ")");
+	constant_slot += offset;
+
+	string slot;
+	if (dynamic_slot.empty())
+		slot = join(constant_slot, "u");
+	else if (constant_slot)
+		slot = join(dynamic_slot, " + ", constant_slot, "u");
+	else
+		slot = dynamic_slot;
+	return join("getResource<", type_name, ">(", slot, ")");
+}
+
+void CompilerWGSL::analyze_resource_table_comparisons()
+{
+	resource_table_ids.clear();
+	resource_table_comparison_ids.clear();
+	if (!wgsl_options.use_resource_table)
+		return;
+
+	// Records where each image, sampler and sampled image value comes from, like
+	// CombinedImageSamplerUsageHandler, and which sampled images are used in depth comparisons.
+	struct Handler : OpcodeHandler
+	{
+		explicit Handler(CompilerWGSL &compiler_)
+		    : OpcodeHandler(compiler_)
+		    , wgsl(compiler_)
+		{
+		}
+
+		CompilerWGSL &wgsl;
+		unordered_map<uint32_t, SmallVector<uint32_t>> sources;
+		unordered_set<uint32_t> chains;
+		SmallVector<uint32_t> dref_sampled_images;
+
+		bool handle(Op opcode, const uint32_t *args, uint32_t length) override
+		{
+			switch (opcode)
+			{
+			case OpAccessChain:
+			case OpInBoundsAccessChain:
+				if (length >= 3 && wgsl.is_resource_table_variable(args[2]))
+					chains.insert(args[1]);
+				break;
+
+			case OpLoad:
+			case OpCopyObject:
+				if (length >= 3)
+					sources[args[1]].push_back(args[2]);
+				break;
+
+			case OpSampledImage:
+				if (length >= 4)
+				{
+					sources[args[1]].push_back(args[2]);
+					sources[args[1]].push_back(args[3]);
+				}
+				break;
+
+			case OpImageSampleDrefExplicitLod:
+			case OpImageSampleDrefImplicitLod:
+			case OpImageSampleProjDrefExplicitLod:
+			case OpImageSampleProjDrefImplicitLod:
+			case OpImageSparseSampleProjDrefImplicitLod:
+			case OpImageSparseSampleDrefImplicitLod:
+			case OpImageSparseSampleProjDrefExplicitLod:
+			case OpImageSparseSampleDrefExplicitLod:
+			case OpImageDrefGather:
+			case OpImageSparseDrefGather:
+				if (length >= 3)
+					dref_sampled_images.push_back(args[2]);
+				break;
+
+			default:
+				break;
+			}
+			return true;
+		}
+
+		bool begin_function_scope(const uint32_t *args, uint32_t length) override
+		{
+			if (length < 3)
+				return false;
+			auto &func = wgsl.get<SPIRFunction>(args[2]);
+			for (uint32_t i = 3; i < length && i - 3 < uint32_t(func.arguments.size()); i++)
+				sources[func.arguments[i - 3].id].push_back(args[i]);
+			return true;
+		}
+	};
+
+	Handler handler(*this);
+	traverse_all_reachable_opcodes(get<SPIRFunction>(ir.default_entry_point), handler);
+	if (handler.chains.empty())
+		return;
+
+	// Values derived from resource table elements.
+	resource_table_ids = handler.chains;
+	bool changed = true;
+	while (changed)
+	{
+		changed = false;
+		for (auto &source : handler.sources)
+		{
+			if (resource_table_ids.count(source.first))
+				continue;
+			for (auto src : source.second)
+			{
+				if (resource_table_ids.count(src))
+				{
+					resource_table_ids.insert(source.first);
+					changed = true;
+					break;
+				}
+			}
+		}
+	}
+
+	// Everything a depth comparison reads from is a comparison resource.
+	SmallVector<uint32_t> stack = handler.dref_sampled_images;
+	unordered_set<uint32_t> visited;
+	while (!stack.empty())
+	{
+		uint32_t id = stack.back();
+		stack.pop_back();
+		if (!visited.insert(id).second)
+			continue;
+		if (resource_table_ids.count(id))
+			resource_table_comparison_ids.insert(id);
+		auto itr = handler.sources.find(id);
+		if (itr != handler.sources.end())
+			for (auto src : itr->second)
+				stack.push_back(src);
+	}
 }
 
 bool CompilerWGSL::is_bda_pointer(uint32_t id)
@@ -2952,9 +3134,27 @@ string CompilerWGSL::bda_tag(uint32_t type_id, const BdaLayout &layout)
 	string tag = type_to_glsl(type);
 	tag.erase(remove_if(tag.begin(), tag.end(), [](char c) { return c == '<' || c == '>' || c == ',' || c == ' '; }),
 	          tag.end());
-	if (type.columns > 1)
+	if (type.columns > 1 || layout.row_major)
 		tag += join("s", layout.matrix_stride, layout.row_major ? "r" : "");
 	return tag;
+}
+
+bool CompilerWGSL::bda_member_is_declared_transposed(const SPIRType &type, uint32_t index)
+{
+	// A struct which is also used in buffers is declared with the layout of the buffer: row-major matrices are
+	// transposed, and members may be padded. Accessors load and store the members as declared.
+	if (has_extended_member_decoration(type.self, index, SPIRVCrossDecorationPhysicalTypeID))
+		SPIRV_CROSS_THROW(join("Struct ", to_name(type.self), " is used both in buffers and through buffer device "
+		                       "addresses, with a padded member, which is not supported in WGSL."));
+	if (!member_is_non_native_row_major_matrix(type, index, false))
+		return false;
+	auto &member_type = get<SPIRType>(type.member_types[index]);
+	if (member_type.columns <= 1)
+		return false;
+	if (!member_type.array.empty())
+		SPIRV_CROSS_THROW(join("Struct ", to_name(type.self), " is used both in buffers and through buffer device "
+		                       "addresses, with an array of row-major matrices, which is not supported in WGSL."));
+	return true;
 }
 
 string CompilerWGSL::register_bda_accessor(map<string, BdaAccessor> &accessors, uint32_t type_id,
@@ -3108,16 +3308,14 @@ void CompilerWGSL::emit_bda_access_chain(uint32_t result_type, uint32_t id, uint
 		}
 		else if (type.columns > 1)
 		{
-			// A column of a row-major matrix is not contiguous, so it cannot be addressed by a pointer.
-			if (layout.row_major)
-				SPIRV_CROSS_THROW("Pointers to columns of row-major matrices are not supported through buffer device "
-				                  "addresses in WGSL.");
-			add_index(indices[i], layout.matrix_stride);
+			// The components of a column of a row-major matrix are matrix_stride apart. The vector keeps the
+			// row-major layout, which accessors and further indexing use as its component stride.
+			add_index(indices[i], layout.row_major ? type.width / 8 : layout.matrix_stride);
 			type_id = type.parent_type;
 		}
 		else
 		{
-			add_index(indices[i], type.width / 8);
+			add_index(indices[i], layout.row_major ? layout.matrix_stride : type.width / 8);
 			type_id = type.parent_type;
 		}
 	}
@@ -3240,8 +3438,9 @@ void CompilerWGSL::emit_bda_functions()
 			{
 				BdaLayout member_layout = { get_member_decoration(type.self, i, DecorationMatrixStride),
 					                        has_member_decoration(type.self, i, DecorationRowMajor) };
-				members.push_back(bda_load(type.member_types[i], member_layout,
-				                           bda_offset("p", get_member_decoration(type.self, i, DecorationOffset))));
+				string value = bda_load(type.member_types[i], member_layout,
+				                        bda_offset("p", get_member_decoration(type.self, i, DecorationOffset)));
+				members.push_back(bda_member_is_declared_transposed(type, i) ? join("transpose(", value, ")") : value);
 			}
 			statement("return ", type_name, "(", merge(members), ");");
 		}
@@ -3297,9 +3496,11 @@ void CompilerWGSL::emit_bda_functions()
 			{
 				BdaLayout member_layout = { get_member_decoration(type.self, i, DecorationMatrixStride),
 					                        has_member_decoration(type.self, i, DecorationRowMajor) };
+				string value = join("v.", to_member_name(type, i));
+				if (bda_member_is_declared_transposed(type, i))
+					value = join("transpose(", value, ")");
 				statement(bda_store(type.member_types[i], member_layout,
-				                    bda_offset("p", get_member_decoration(type.self, i, DecorationOffset)),
-				                    join("v.", to_member_name(type, i))),
+				                    bda_offset("p", get_member_decoration(type.self, i, DecorationOffset)), value),
 				          ";");
 			}
 		}
@@ -3580,7 +3781,8 @@ void CompilerWGSL::add_stage_io_builtin(SmallVector<StageIOMember> &members, Bui
 		}
 		if (builtin == BuiltInPosition && storage == StorageClassInput)
 			return;
-		if (builtin == BuiltInBaseVertex || builtin == BuiltInBaseInstance)
+		if ((builtin == BuiltInBaseVertex || builtin == BuiltInBaseInstance) &&
+		    wgsl_options.assume_zero_base_vertex_instance)
 		{
 			// The private variable is zero-initialized and never written, so it reads as zero.
 			warn(WGSL_WARNING_ZERO_BASE_VERTEX_INSTANCE,
@@ -3590,13 +3792,9 @@ void CompilerWGSL::add_stage_io_builtin(SmallVector<StageIOMember> &members, Bui
 			          "non-zero base."));
 			return;
 		}
-		if (builtin == BuiltInViewIndex && storage == StorageClassInput)
-		{
-			// WebGPU has no multiview: rendering without a view mask has only view 0.
-			warn(WGSL_WARNING_IGNORED_BUILTIN,
-			     "gl_ViewIndex is not available in WGSL and reads as zero, as without multiview.");
+		// WebGPU has no multiview: rendering without a view mask has only view 0.
+		if (builtin == BuiltInViewIndex && storage == StorageClassInput && wgsl_options.assume_zero_view_index)
 			return;
-		}
 		if (builtin == BuiltInClipDistance)
 		{
 			warn(WGSL_WARNING_IGNORED_BUILTIN,
@@ -4700,11 +4898,12 @@ void CompilerWGSL::emit_instruction(const Instruction &instruction)
 		}
 		// Resource table arrays are not declared, an element is fetched with getResource<T>(slot) instead.
 		// Handles cannot be stored in variables, so the expression is always forwarded to its use.
-		if (length == 4 && is_resource_table_variable(ops[2]))
+		if (is_resource_table_variable(ops[2]))
 		{
 			require_enable(requires_resource_table);
-			set<SPIRExpression>(ops[1], resource_table_access(ops[2], ops[3]), ops[0], true);
-			inherit_expression_dependencies(ops[1], ops[3]);
+			set<SPIRExpression>(ops[1], resource_table_access(ops[2], ops[1], &ops[3], length - 3), ops[0], true);
+			for (uint32_t i = 3; i < length; i++)
+				inherit_expression_dependencies(ops[1], ops[i]);
 			break;
 		}
 		CompilerGLSL::emit_instruction(instruction);
@@ -4742,6 +4941,10 @@ void CompilerWGSL::emit_instruction(const Instruction &instruction)
 		// The value would be declared without a type, so type_to_glsl() does not see it.
 		if (is_override_sized_array(get<SPIRType>(ops[0])))
 			SPIRV_CROSS_THROW(override_sized_array_error);
+		if (is_resource_table_variable(ops[2]))
+			SPIRV_CROSS_THROW(join("Resource table array ", to_name(ops[2]),
+			                       " must be indexed down to a single texture or sampler, loading it as a whole is "
+			                       "not supported in WGSL."));
 		if (is_bda_pointer(ops[2]))
 		{
 			auto itr = bda_pointer_layouts.find(ops[2]);
