@@ -1,0 +1,108 @@
+@group(1) @binding(0) var<storage, read_write> spvBdaArena1 : array<u32>;
+@group(1) @binding(1) var<storage, read_write> spvBdaArena2 : array<u32>;
+
+fn spvBdaLoad(p : vec2u) -> u32
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { return spvBdaArena1[i]; }
+        case 2u: { return spvBdaArena2[i]; }
+        default: { return 0u; }
+    }
+}
+
+fn spvBdaStore(p : vec2u, v : u32)
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { spvBdaArena1[i] = v; }
+        case 2u: { spvBdaArena2[i] = v; }
+        default: {}
+    }
+}
+
+fn spvBdaLoad_ptr(p : vec2u) -> vec2u
+{
+    return vec2u(spvBdaLoad(p), spvBdaLoad(p + vec2u(4u, 0u)));
+}
+
+struct Node
+{
+    next : vec2u,
+    flag : u32,
+    value : i32,
+    data : array<vec4f, 4>,
+}
+
+struct SSBO
+{
+    head : vec2u,
+    tail : vec2u,
+    sum : i32,
+}
+
+@group(0) @binding(0) var<storage, read_write> _19 : SSBO;
+
+fn comp_main()
+{
+    var _82 : vec2u;
+    var _83 : i32;
+    _83 = 0;
+    _82 = _19.head;
+    var _74 : vec2u;
+    var _85 : i32;
+    var _35 : vec2u;
+    loop
+    {
+        _35 = _82 + vec2u(8u, 0u);
+        let _36 = spvBdaLoad(_35);
+        if (_36 != 0u)
+        {
+            let _44 = spvBdaLoad_ptr(_82);
+            var _84 : vec2u;
+            _85 = _83;
+            _84 = _44;
+            var _59 : i32;
+            var _67 : vec2u;
+            var _53 : vec2u;
+            loop
+            {
+                _53 = _84 + vec2u(12u, 0u);
+                let _54 = bitcast<i32>(spvBdaLoad(_53));
+                let _56 = _54 > _85;
+                if (_56)
+                {
+                    _59 = bitcast<i32>(spvBdaLoad(_53));
+                    let _61 = _85 + _59;
+                    spvBdaStore(_53, bitcast<u32>(_61));
+                    _67 = spvBdaLoad_ptr(_84);
+                    _85 = _61;
+                    _84 = _67;
+                    continue;
+                }
+                else
+                {
+                    break;
+                }
+            }
+            spvBdaStore(_35, bitcast<u32>(_85));
+            _74 = spvBdaLoad_ptr(_84);
+            _83 = _85;
+            _82 = _74;
+            continue;
+        }
+        else
+        {
+            break;
+        }
+    }
+    _19.sum = _83;
+}
+
+@compute @workgroup_size(64, 1, 1)
+fn main()
+{
+    comp_main();
+}

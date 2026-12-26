@@ -1,0 +1,42 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 64) in;
+
+layout(buffer_reference) buffer Node;
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer Node
+{
+	Node next;
+	uint flag;
+	int value;
+	vec4 data[4];
+};
+
+layout(set = 0, binding = 0, std430) buffer SSBO
+{
+	uvec2 head;
+	uvec2 tail;
+	int sum;
+};
+
+void main()
+{
+	// The address of data[i & 3].x is computed in the loop, and used after it.
+	Node node = Node(head);
+	int i = 0;
+	float found = 0.0;
+	for (;;)
+	{
+		i++;
+		float x = node.data[i & 3].x;
+		if (x > 5.0)
+		{
+			found = x;
+			break;
+		}
+		node.data[i & 3].x = x + 1.0;
+		node = node.next;
+	}
+	node.data[i & 3].x = found;
+	sum = i;
+}

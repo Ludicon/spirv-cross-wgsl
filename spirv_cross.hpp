@@ -720,6 +720,11 @@ protected:
 	bool is_array(const SPIRType &type) const;
 	bool is_pointer(const SPIRType &type) const;
 	bool is_physical_pointer(const SPIRType &type) const;
+	// True if physical pointers are plain values in the target language, so that they can always be hoisted.
+	virtual bool physical_pointers_are_values() const
+	{
+		return false;
+	}
 	bool is_physical_or_buffer_pointer(const SPIRType &type) const;
 	bool is_physical_pointer_to_buffer_block(const SPIRType &type) const;
 	static bool is_runtime_size_array(const SPIRType &type);

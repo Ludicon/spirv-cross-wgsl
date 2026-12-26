@@ -4266,7 +4266,8 @@ void Compiler::analyze_variable_scope(SPIRFunction &entry, AnalyzeVariableScopeA
 
 			if (!first_use_is_dominator || force_temporary)
 			{
-				if (handler.access_chain_expressions.count(var.first))
+				bool pointer_is_value = physical_pointers_are_values() && is_physical_pointer(type);
+				if (handler.access_chain_expressions.count(var.first) && !pointer_is_value)
 				{
 					// Exceptionally rare case.
 					// We cannot declare temporaries of access chains (except on MSL perhaps with pointers).

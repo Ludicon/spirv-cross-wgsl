@@ -237,6 +237,10 @@ protected:
 	                                     bool is_packed, bool relaxed) override;
 	void emit_store_statement(uint32_t lhs_expression, uint32_t rhs_expression) override;
 	std::string declare_temporary(uint32_t result_type, uint32_t result_id) override;
+	bool physical_pointers_are_values() const override
+	{
+		return true;
+	}
 	std::string convert_half_to_string(const SPIRConstant &value, uint32_t col, uint32_t row) override;
 	std::string convert_float_to_string(const SPIRConstant &value, uint32_t col, uint32_t row) override;
 	std::string constant_expression_vector(const SPIRConstant &c, uint32_t vector) override;

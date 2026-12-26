@@ -66,6 +66,7 @@ fn comp_main()
     _104 = _19.head;
     var _44 : i32;
     var _56 : vec4f;
+    var _68 : vec2u;
     loop
     {
         let _36 = spvBdaLoad(_104 + vec2u(8u, 0u));
