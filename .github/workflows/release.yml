@@ -9,6 +9,11 @@
 # `wgsl`, this workflow finds the newest upstream release tag merged into that commit, and if there is no
 # release for it yet, it publishes `<upstream tag>-wgsl`, e.g. vulkan-sdk-1.4.363.0-wgsl.
 #
+# The CI run does not have to succeed as a whole: the macOS job is sometimes never started because of runner
+# capacity, and this workflow builds and tests the macOS binary itself anyway. It is enough that the Ubuntu
+# (Tint-validated) and Windows jobs passed. A daily scheduled run does the same for the head of `wgsl`, so a
+# release is not lost when the CI run did not trigger it.
+#
 # Manual runs (Actions > Release > Run workflow): build the selected branch. If a tag is given, a release
 # with that tag is published; otherwise the binaries are only attached to the workflow run as artifacts.
 
@@ -19,6 +24,11 @@ on:
     workflows: [WGSL CI]
     types: [completed]
     branches: [wgsl]
+  schedule:
+    # Every day at 18:00 UTC (minute hour day-of-month month day-of-week). This is after the nightly sync with
+    # upstream, which usually runs between 13:00 and 18:00 UTC (it is scheduled at 07:00, but GitHub delays it).
+    # Scheduled runs use the head of the default branch, `wgsl`.
+    - cron: '0 18 * * *'
   workflow_dispatch:
     inputs:
       tag:
@@ -29,6 +39,12 @@ on:
 permissions:
   contents: read
 
+# Automatic runs may overlap (CI run and schedule). Run them one at a time, so that the second one sees
+# the release published by the first.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
 env:
   UPSTREAM_URL: https://github.com/KhronosGroup/SPIRV-Cross.git
 
@@ -37,9 +53,11 @@ jobs:
     name: Prepare
     if: >-
       github.repository_owner == 'Ludicon' &&
-      (github.event_name == 'workflow_dispatch' ||
-       (github.event.workflow_run.conclusion == 'success' && github.event.workflow_run.event == 'push'))
+      (github.event_name != 'workflow_run' || github.event.workflow_run.event == 'push')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       sha: ${{ steps.release.outputs.sha }}
       tag: ${{ steps.release.outputs.tag }}
@@ -56,6 +74,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           INPUT_TAG: ${{ inputs.tag }}
+          CI_RUN_ID: ${{ github.event.workflow_run.id }}
         run: |
           sha=$(git rev-parse HEAD)
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
@@ -80,10 +99,28 @@ jobs:
           fi
 
           # Automatic runs without a new release have nothing to build.
-          if [ "$GITHUB_EVENT_NAME" = "workflow_run" ] && [ -z "$tag" ]; then
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ] && [ -z "$tag" ]; then
             echo "No new upstream release in $sha."
             echo "build=false" >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+
+          # Automatic releases need WGSL CI to have passed on this commit, except for the macOS job, which this
+          # workflow builds and tests itself.
+          if [ "$GITHUB_EVENT_NAME" != "workflow_dispatch" ]; then
+            ci_run="$CI_RUN_ID"
+            if [ -z "$ci_run" ]; then
+              ci_run=$(gh run list --workflow wgsl-ci.yml --event push --commit "$sha" --status completed --limit 1 --json databaseId --jq '.[0].databaseId // empty')
+            fi
+            passed=0
+            if [ -n "$ci_run" ]; then
+              passed=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$ci_run/jobs?per_page=100" --jq '[.jobs[] | select(.conclusion == "success" and (.name == "Build ubuntu-24.04" or .name == "Build ubuntu-22.04" or .name == "Build windows-latest"))] | length')
+            fi
+            if [ "$passed" != "3" ]; then
+              echo "WGSL CI (run '${ci_run:-none}') did not pass on the Ubuntu and Windows jobs for $sha, not releasing $tag."
+              echo "build=false" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
           echo "build=true" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
