@@ -1,0 +1,14 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 1) in;
+layout(buffer_reference, std430) buffer R { float x; };
+layout(set = 0, binding = 0) buffer S { uvec2 a; uvec2 b; uint i; float o; };
+
+void main()
+{
+	R arr[2];
+	arr[0] = R(a);
+	arr[1] = R(b);
+	o = arr[i].x;
+}

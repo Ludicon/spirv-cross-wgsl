@@ -1,0 +1,46 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 64) in;
+
+layout(buffer_reference) buffer Node;
+layout(buffer_reference, std430, buffer_reference_align = 16) buffer Node
+{
+	Node next;
+	uint flag;
+	int value;
+	vec4 data[4];
+};
+
+layout(buffer_reference, std430, buffer_reference_align = 4) buffer Floats
+{
+	float v[];
+};
+
+layout(set = 0, binding = 0, std430) buffer SSBO
+{
+	uvec2 head;
+	uvec2 floats;
+	int sum;
+	vec4 last;
+};
+
+void main()
+{
+	Node node = Node(head);
+	int total = 0;
+	while (node.flag != 0u)
+	{
+		total += node.value;
+		last = node.data[gl_LocalInvocationIndex & 3u];
+		node.data[1].y = float(total);
+		node = node.next;
+	}
+	sum = total;
+
+	Floats f = Floats(floats);
+	f.v[gl_LocalInvocationIndex] += 1.0;
+	bool null_ptr = uvec2(node) == uvec2(0u);
+	if (null_ptr)
+		head = uvec2(f);
+}

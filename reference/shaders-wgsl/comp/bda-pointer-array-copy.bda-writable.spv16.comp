@@ -1,0 +1,171 @@
+@group(1) @binding(0) var<storage, read_write> spvBdaArena1 : array<u32>;
+@group(1) @binding(1) var<storage, read_write> spvBdaArena2 : array<u32>;
+
+fn spvBdaLoad(p : vec2u) -> u32
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { return spvBdaArena1[i]; }
+        case 2u: { return spvBdaArena2[i]; }
+        default: { return 0u; }
+    }
+}
+
+fn spvBdaStore(p : vec2u, v : u32)
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { spvBdaArena1[i] = v; }
+        case 2u: { spvBdaArena2[i] = v; }
+        default: {}
+    }
+}
+
+fn spvBdaLoad_ptr(p : vec2u) -> vec2u
+{
+    return vec2u(spvBdaLoad(p), spvBdaLoad(p + vec2u(4u, 0u)));
+}
+
+fn spvBdaLoad_ptr_x2s8(p : vec2u) -> array<vec2u, 2>
+{
+    var r : array<vec2u, 2>;
+    for (var i = 0u; i < 2u; i++)
+    {
+        r[i] = spvBdaLoad_ptr(p + vec2u(i * 8u, 0u));
+    }
+    return r;
+}
+
+fn spvBdaLoad_ptr_x3s8(p : vec2u) -> array<vec2u, 3>
+{
+    var r : array<vec2u, 3>;
+    for (var i = 0u; i < 3u; i++)
+    {
+        r[i] = spvBdaLoad_ptr(p + vec2u(i * 8u, 0u));
+    }
+    return r;
+}
+
+fn spvBdaLoad_ptr_x3s8_x2s24(p : vec2u) -> array<array<vec2u, 3>, 2>
+{
+    var r : array<array<vec2u, 3>, 2>;
+    for (var i = 0u; i < 2u; i++)
+    {
+        r[i] = spvBdaLoad_ptr_x3s8(p + vec2u(i * 24u, 0u));
+    }
+    return r;
+}
+
+fn spvBdaStore_ptr(p : vec2u, v : vec2u)
+{
+    spvBdaStore(p, v.x);
+    spvBdaStore(p + vec2u(4u, 0u), v.y);
+}
+
+fn spvBdaStore_ptr_x3s8(p : vec2u, v : array<vec2u, 3>)
+{
+    for (var i = 0u; i < 3u; i++)
+    {
+        spvBdaStore_ptr(p + vec2u(i * 8u, 0u), v[i]);
+    }
+}
+
+fn spvBdaStore_ptr_x3s8_x2s24(p : vec2u, v : array<array<vec2u, 3>, 2>)
+{
+    for (var i = 0u; i < 2u; i++)
+    {
+        spvBdaStore_ptr_x3s8(p + vec2u(i * 24u, 0u), v[i]);
+    }
+}
+
+struct Ref
+{
+    x : f32,
+    count : u32,
+}
+
+struct SSBO
+{
+    table : vec2u,
+    index : u32,
+    result : f32,
+    refs : array<vec2u, 2>,
+}
+
+struct Table
+{
+    refs : array<vec2u, 2>,
+    grid : array<array<vec2u, 3>, 2>,
+}
+
+@group(0) @binding(0) var<storage, read_write> _25 : SSBO;
+
+fn comp_main()
+{
+    var _64 : u32;
+    var loaded : array<vec2u, 2>;
+    var i = 0u;
+    loop
+    {
+        let _40 = spvBdaLoad_ptr_x2s8(_25.table);
+        var _41 : array<vec2u, 2>;
+        _41[0] = _40[0];
+        _41[1] = _40[1];
+        loaded = _41;
+        i += bitcast<u32>(1);
+        let _54 = bitcast<f32>(spvBdaLoad(loaded[i & 1u]));
+        _25.result += _54;
+        _64 = spvBdaLoad(loaded[0] + vec2u(4u, 0u));
+        if (_64 > i)
+        {
+            continue;
+        }
+        else
+        {
+            break;
+        }
+    }
+    let _69 = loaded;
+    var _72 : array<vec2u, 2>;
+    _72[0] = _69[0];
+    _72[1] = _69[1];
+    _25.refs = _72;
+    let _82 = spvBdaLoad_ptr_x3s8_x2s24(_25.table + vec2u(16u, 0u));
+    var _83 : array<array<vec2u, 3>, 2>;
+    _83[0][0] = _82[0][0];
+    _83[0][1] = _82[0][1];
+    _83[0][2] = _82[0][2];
+    _83[1][0] = _82[1][0];
+    _83[1][1] = _82[1][1];
+    _83[1][2] = _82[1][2];
+    var grid = _83;
+    grid[1][_25.index] = loaded[1];
+    let _91 = _25.table;
+    let _93 = grid;
+    var _95 : array<array<vec2u, 3>, 2>;
+    _95[0][0] = _93[0][0];
+    _95[0][1] = _93[0][1];
+    _95[0][2] = _93[0][2];
+    _95[1][0] = _93[1][0];
+    _95[1][1] = _93[1][1];
+    _95[1][2] = _93[1][2];
+    spvBdaStore_ptr_x3s8_x2s24(_91 + vec2u(16u, 0u), _95);
+    var last : vec2u;
+    for (var j = 0u; j < _25.index; j += bitcast<u32>(1))
+    {
+        if (j > 2u)
+        {
+            last = grid[0][j];
+        }
+    }
+    let _118 = bitcast<f32>(spvBdaLoad(last));
+    _25.result += _118;
+}
+
+@compute @workgroup_size(1, 1, 1)
+fn main()
+{
+    comp_main();
+}

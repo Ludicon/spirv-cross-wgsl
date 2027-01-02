@@ -1,0 +1,147 @@
+@group(1) @binding(0) var<storage, read> spvBdaArena1 : array<u32>;
+@group(1) @binding(1) var<storage, read> spvBdaArena2 : array<u32>;
+
+fn spvBdaLoad(p : vec2u) -> u32
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { return spvBdaArena1[i]; }
+        case 2u: { return spvBdaArena2[i]; }
+        default: { return 0u; }
+    }
+}
+
+fn spvBdaLoad_Mats(p : vec2u) -> Mats
+{
+    return Mats(spvBdaLoad_mat2x2fs8r(p), spvBdaLoad_mat2x3fs8r(p + vec2u(16u, 0u)), spvBdaLoad_mat3x2fs16r(p + vec2u(48u, 0u)));
+}
+
+fn spvBdaLoad_Mats_2(p : vec2u) -> Mats_2
+{
+    return Mats_2(spvBdaLoad_mat2x2fs8(p), spvBdaLoad_mat2x3fs16(p + vec2u(16u, 0u)), spvBdaLoad_mat3x2fs8(p + vec2u(48u, 0u)));
+}
+
+fn spvBdaLoad_mat2x2fs8(p : vec2u) -> mat2x2f
+{
+    return mat2x2f(vec2f(bitcast<f32>(spvBdaLoad(p)), bitcast<f32>(spvBdaLoad(p + vec2u(4u, 0u)))), vec2f(bitcast<f32>(spvBdaLoad(p + vec2u(8u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(12u, 0u)))));
+}
+
+fn spvBdaLoad_mat2x2fs8r(p : vec2u) -> mat2x2f
+{
+    return mat2x2f(vec2f(bitcast<f32>(spvBdaLoad(p)), bitcast<f32>(spvBdaLoad(p + vec2u(8u, 0u)))), vec2f(bitcast<f32>(spvBdaLoad(p + vec2u(4u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(12u, 0u)))));
+}
+
+fn spvBdaLoad_mat2x3fs16(p : vec2u) -> mat2x3f
+{
+    return mat2x3f(vec3f(bitcast<f32>(spvBdaLoad(p)), bitcast<f32>(spvBdaLoad(p + vec2u(4u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(8u, 0u)))), vec3f(bitcast<f32>(spvBdaLoad(p + vec2u(16u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(20u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(24u, 0u)))));
+}
+
+fn spvBdaLoad_mat2x3fs8r(p : vec2u) -> mat2x3f
+{
+    return mat2x3f(vec3f(bitcast<f32>(spvBdaLoad(p)), bitcast<f32>(spvBdaLoad(p + vec2u(8u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(16u, 0u)))), vec3f(bitcast<f32>(spvBdaLoad(p + vec2u(4u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(12u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(20u, 0u)))));
+}
+
+fn spvBdaLoad_mat3x2fs16r(p : vec2u) -> mat3x2f
+{
+    return mat3x2f(vec2f(bitcast<f32>(spvBdaLoad(p)), bitcast<f32>(spvBdaLoad(p + vec2u(16u, 0u)))), vec2f(bitcast<f32>(spvBdaLoad(p + vec2u(4u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(20u, 0u)))), vec2f(bitcast<f32>(spvBdaLoad(p + vec2u(8u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(24u, 0u)))));
+}
+
+fn spvBdaLoad_mat3x2fs8(p : vec2u) -> mat3x2f
+{
+    return mat3x2f(vec2f(bitcast<f32>(spvBdaLoad(p)), bitcast<f32>(spvBdaLoad(p + vec2u(4u, 0u)))), vec2f(bitcast<f32>(spvBdaLoad(p + vec2u(8u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(12u, 0u)))), vec2f(bitcast<f32>(spvBdaLoad(p + vec2u(16u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(20u, 0u)))));
+}
+
+fn spvBdaLoad_vec3f(p : vec2u) -> vec3f
+{
+    return vec3f(bitcast<f32>(spvBdaLoad(p)), bitcast<f32>(spvBdaLoad(p + vec2u(4u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(8u, 0u))));
+}
+
+fn spvBdaLoad_vec3fs8r(p : vec2u) -> vec3f
+{
+    return vec3f(bitcast<f32>(spvBdaLoad(p)), bitcast<f32>(spvBdaLoad(p + vec2u(8u, 0u))), bitcast<f32>(spvBdaLoad(p + vec2u(16u, 0u))));
+}
+
+struct Mats
+{
+    a : mat2x2f,
+    b : mat2x3f,
+    c : mat3x2f,
+}
+
+struct RowMajor
+{
+    a : mat2x2f,
+    b : mat2x3f,
+    c : mat3x2f,
+    s : Mats,
+}
+
+struct Mats_1
+{
+    a : mat2x2f,
+    b : mat2x3f,
+    c : mat3x2f,
+}
+
+struct SSBO
+{
+    row_major_ptr : vec2u,
+    col_major_ptr : vec2u,
+    index : u32,
+    a : mat2x2f,
+    b : mat2x3f,
+    c : mat3x2f,
+    column : vec3f,
+    element : f32,
+    s : Mats_1,
+    t : Mats_1,
+}
+
+struct Mats_2
+{
+    a : mat2x2f,
+    b : mat2x3f,
+    c : mat3x2f,
+}
+
+struct ColMajor
+{
+    b : mat2x3f,
+    s : Mats_2,
+}
+
+@group(0) @binding(0) var<storage, read_write> _22 : SSBO;
+
+fn comp_main()
+{
+    let r = _22.row_major_ptr;
+    let m = _22.col_major_ptr;
+    let _42 = spvBdaLoad_mat2x2fs8r(r);
+    _22.a = _42;
+    let _49 = spvBdaLoad_mat2x3fs8r(r + vec2u(16u, 0u));
+    let _52 = spvBdaLoad_mat2x3fs16(m);
+    _22.b = mat2x3f(_49[0] + _52[0], _49[1] + _52[1]);
+    let _67 = spvBdaLoad_mat3x2fs16r(r + vec2u(48u, 0u));
+    _22.c = _67;
+    let _77 = spvBdaLoad_vec3fs8r(r + vec2u(_22.index * 4u + 16u, 0u));
+    let _82 = spvBdaLoad_vec3f(m + vec2u(_22.index * 16u, 0u));
+    _22.column = _77 + _82;
+    let _92 = bitcast<f32>(spvBdaLoad(r + vec2u(_22.index * 8u + 20u, 0u)));
+    let _98 = bitcast<f32>(spvBdaLoad(r + vec2u(_22.index * 4u + 64u, 0u)));
+    _22.element = _92 + _98;
+    let _106 = spvBdaLoad_Mats(r + vec2u(80u, 0u));
+    _22.s.a = _106.a;
+    _22.s.b = _106.b;
+    _22.s.c = _106.c;
+    let _119 = spvBdaLoad_Mats_2(m + vec2u(32u, 0u));
+    _22.t.a = _119.a;
+    _22.t.b = _119.b;
+    _22.t.c = _119.c;
+}
+
+@compute @workgroup_size(1, 1, 1)
+fn main()
+{
+    comp_main();
+}

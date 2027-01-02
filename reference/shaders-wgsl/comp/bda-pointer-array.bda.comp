@@ -1,0 +1,43 @@
+@group(1) @binding(0) var<storage, read> spvBdaArena1 : array<u32>;
+@group(1) @binding(1) var<storage, read> spvBdaArena2 : array<u32>;
+
+fn spvBdaLoad(p : vec2u) -> u32
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { return spvBdaArena1[i]; }
+        case 2u: { return spvBdaArena2[i]; }
+        default: { return 0u; }
+    }
+}
+
+struct R
+{
+    x : f32,
+}
+
+struct S
+{
+    a : vec2u,
+    b : vec2u,
+    i : u32,
+    o : f32,
+}
+
+@group(0) @binding(0) var<storage, read_write> _19 : S;
+
+fn comp_main()
+{
+    var arr : array<vec2u, 2>;
+    arr[0] = _19.a;
+    arr[1] = _19.b;
+    let _40 = bitcast<f32>(spvBdaLoad(arr[_19.i]));
+    _19.o = _40;
+}
+
+@compute @workgroup_size(1, 1, 1)
+fn main()
+{
+    comp_main();
+}

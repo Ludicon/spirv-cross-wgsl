@@ -1,0 +1,100 @@
+@group(1) @binding(0) var<storage, read_write> spvBdaArena1 : array<u32>;
+@group(1) @binding(1) var<storage, read_write> spvBdaArena2 : array<u32>;
+
+fn spvBdaLoad(p : vec2u) -> u32
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { return spvBdaArena1[i]; }
+        case 2u: { return spvBdaArena2[i]; }
+        default: { return 0u; }
+    }
+}
+
+fn spvBdaStore(p : vec2u, v : u32)
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { spvBdaArena1[i] = v; }
+        case 2u: { spvBdaArena2[i] = v; }
+        default: {}
+    }
+}
+
+fn spvBdaStore_mat2x2fs8r(p : vec2u, v : mat2x2f)
+{
+    spvBdaStore(p, bitcast<u32>(v[0][0]));
+    spvBdaStore(p + vec2u(8u, 0u), bitcast<u32>(v[0][1]));
+    spvBdaStore(p + vec2u(4u, 0u), bitcast<u32>(v[1][0]));
+    spvBdaStore(p + vec2u(12u, 0u), bitcast<u32>(v[1][1]));
+}
+
+fn spvBdaStore_mat2x3fs8r(p : vec2u, v : mat2x3f)
+{
+    spvBdaStore(p, bitcast<u32>(v[0][0]));
+    spvBdaStore(p + vec2u(8u, 0u), bitcast<u32>(v[0][1]));
+    spvBdaStore(p + vec2u(16u, 0u), bitcast<u32>(v[0][2]));
+    spvBdaStore(p + vec2u(4u, 0u), bitcast<u32>(v[1][0]));
+    spvBdaStore(p + vec2u(12u, 0u), bitcast<u32>(v[1][1]));
+    spvBdaStore(p + vec2u(20u, 0u), bitcast<u32>(v[1][2]));
+}
+
+fn spvBdaStore_vec3fs8r(p : vec2u, v : vec3f)
+{
+    spvBdaStore(p, bitcast<u32>(v[0]));
+    spvBdaStore(p + vec2u(8u, 0u), bitcast<u32>(v[1]));
+    spvBdaStore(p + vec2u(16u, 0u), bitcast<u32>(v[2]));
+}
+
+struct Mats
+{
+    a : mat2x2f,
+    b : mat2x3f,
+}
+
+struct RowMajor
+{
+    a : mat2x2f,
+    b : mat2x3f,
+    s : Mats,
+}
+
+struct Mats_1
+{
+    a : mat2x2f,
+    b : mat2x3f,
+}
+
+struct SSBO
+{
+    _ptr : vec2u,
+    index : u32,
+    a : mat2x2f,
+    b : mat2x3f,
+    column : vec3f,
+    s : Mats_1,
+}
+
+@group(0) @binding(0) var<storage, read> _21 : SSBO;
+
+fn comp_main()
+{
+    let _26 = _21._ptr;
+    let _27 = _26;
+    spvBdaStore_mat2x2fs8r(_27, _21.a);
+    spvBdaStore_mat2x3fs8r(_27 + vec2u(16u, 0u), _21.b);
+    let _46 = _21.index;
+    spvBdaStore_vec3fs8r(_27 + vec2u(_46 * 4u + 16u, 0u), _21.column);
+    spvBdaStore(_27 + vec2u(_46 * 8u + 20u, 0u), bitcast<u32>(_21.column.x));
+    let _79 = _21.s.b;
+    spvBdaStore_mat2x2fs8r(_27 + vec2u(40u, 0u), _21.s.a);
+    spvBdaStore_mat2x3fs8r(_27 + vec2u(56u, 0u), _79);
+}
+
+@compute @workgroup_size(1, 1, 1)
+fn main()
+{
+    comp_main();
+}

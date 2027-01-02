@@ -1398,7 +1398,8 @@ const SPIRType &Compiler::get_type_from_variable(VariableID id) const
 uint32_t Compiler::get_pointee_type_id(uint32_t type_id) const
 {
 	auto *p_type = &get<SPIRType>(type_id);
-	if (p_type->pointer)
+	// Arrays of pointers are also marked as pointers, like their elements.
+	if (p_type->pointer && !is_array(*p_type))
 	{
 		assert(p_type->parent_type);
 		type_id = p_type->parent_type;
@@ -1409,7 +1410,7 @@ uint32_t Compiler::get_pointee_type_id(uint32_t type_id) const
 const SPIRType &Compiler::get_pointee_type(const SPIRType &type) const
 {
 	auto *p_type = &type;
-	if (p_type->pointer)
+	if (p_type->pointer && !is_array(*p_type))
 	{
 		assert(p_type->parent_type);
 		p_type = &get<SPIRType>(p_type->parent_type);
@@ -4266,7 +4267,8 @@ void Compiler::analyze_variable_scope(SPIRFunction &entry, AnalyzeVariableScopeA
 
 			if (!first_use_is_dominator || force_temporary)
 			{
-				if (handler.access_chain_expressions.count(var.first))
+				bool pointer_is_value = physical_pointers_are_values() && is_physical_pointer(type);
+				if (handler.access_chain_expressions.count(var.first) && !pointer_is_value)
 				{
 					// Exceptionally rare case.
 					// We cannot declare temporaries of access chains (except on MSL perhaps with pointers).

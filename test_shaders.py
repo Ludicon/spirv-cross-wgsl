@@ -650,6 +650,31 @@ def validate_shader_wgsl(shader, force_no_external_validation, paths):
     finally:
         remove_file(output_path)
 
+def wgsl_option_args(shader):
+    # Options of the LightweightVK WebGPU backend, selected by tags in the shader file name.
+    args = []
+    if '.resolve-binding-conflicts.' in shader:
+        args.append('--wgsl-resolve-binding-conflicts')
+    if '.resource-table.' in shader:
+        # Descriptor set 0 is the resource table. Samplers at binding 1 and textures at binding 2 follow the
+        # textures at binding 0 in the table.
+        args += ['--wgsl-resource-table', '0',
+                 '--wgsl-resource-table-binding-offset', '1', '1000',
+                 '--wgsl-resource-table-binding-offset', '2', '2000']
+    if '.bda.' in shader:
+        args += ['--wgsl-bda-arenas', '2', '1', '0']
+    if '.bda-writable.' in shader:
+        args += ['--wgsl-bda-arenas', '2', '1', '0', '--wgsl-bda-arenas-writable']
+    if '.push-immediates.' in shader:
+        args.append('--wgsl-push-constants-as-immediates')
+    if '.push-storage.' in shader:
+        args.append('--wgsl-push-constants-as-storage')
+    if '.zero-base-vertex-instance.' in shader:
+        args.append('--wgsl-assume-zero-base-vertex-instance')
+    if '.zero-view-index.' in shader:
+        args.append('--wgsl-assume-zero-view-index')
+    return args
+
 def cross_compile_wgsl(shader, spirv, opt, force_no_external_validation, iterations, paths):
     spirv_path = create_temporary()
     wgsl_path = create_temporary(os.path.basename(shader))
@@ -685,8 +710,7 @@ def cross_compile_wgsl(shader, spirv, opt, force_no_external_validation, iterati
     if not is_library:
         wgsl_args += ['--entry', 'main']
     wgsl_args += ['--output', wgsl_path, spirv_path, '--wgsl', '--iterations', str(iterations)]
-    if '.resolve-binding-conflicts.' in shader:
-        wgsl_args.append('--wgsl-resolve-binding-conflicts')
+    wgsl_args += wgsl_option_args(shader)
     subprocess.check_call(wgsl_args)
 
     if not shader_is_invalid_spirv(wgsl_path):
@@ -1099,10 +1123,14 @@ def test_shader_hlsl(stats, shader, args, paths):
 def test_unsupported_shader_wgsl(shader, args, paths):
     # These shaders use features which WGSL lacks, so compilation must fail with an explanation.
     spirv_path = create_temporary()
-    subprocess.check_call([paths.spirv_as, '--preserve-numeric-ids', '--target-env', 'vulkan1.1', '-o', spirv_path, shader])
-    result = subprocess.run([paths.spirv_cross, '--entry', 'main', spirv_path, '--wgsl'], capture_output=True, text=True)
+    if shader_is_spirv(shader):
+        subprocess.check_call([paths.spirv_as, '--preserve-numeric-ids', '--target-env', 'vulkan1.1', '-o', spirv_path, shader])
+    else:
+        subprocess.check_call([paths.glslang, '--amb', '--target-env', 'vulkan1.1', '-V', '-o', spirv_path, shader])
+    result = subprocess.run([paths.spirv_cross, '--entry', 'main', spirv_path, '--wgsl'] + wgsl_option_args(shader),
+                            capture_output=True, text=True)
     remove_file(spirv_path)
-    if result.returncode == 0 or 'is not supported in WGSL' not in result.stderr:
+    if result.returncode == 0 or 'not supported in WGSL' not in result.stderr:
         print(result.stderr)
         raise RuntimeError('Expected shader to be rejected as unsupported: ' + shader)
 

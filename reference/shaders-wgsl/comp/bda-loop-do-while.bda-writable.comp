@@ -1,0 +1,66 @@
+@group(1) @binding(0) var<storage, read_write> spvBdaArena1 : array<u32>;
+@group(1) @binding(1) var<storage, read_write> spvBdaArena2 : array<u32>;
+
+fn spvBdaLoad(p : vec2u) -> u32
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { return spvBdaArena1[i]; }
+        case 2u: { return spvBdaArena2[i]; }
+        default: { return 0u; }
+    }
+}
+
+fn spvBdaLoad_ptr(p : vec2u) -> vec2u
+{
+    return vec2u(spvBdaLoad(p), spvBdaLoad(p + vec2u(4u, 0u)));
+}
+
+struct Node
+{
+    next : vec2u,
+    flag : u32,
+    value : i32,
+    data : array<vec4f, 4>,
+}
+
+struct SSBO
+{
+    head : vec2u,
+    tail : vec2u,
+    sum : i32,
+}
+
+@group(0) @binding(0) var<storage, read_write> _19 : SSBO;
+
+fn comp_main()
+{
+    var node = _19.head;
+    var total = 0;
+    var _46 : u32;
+    loop
+    {
+        let _35 = bitcast<i32>(spvBdaLoad(node + vec2u(12u, 0u)));
+        total += _35;
+        let _41 = spvBdaLoad_ptr(node);
+        node = _41;
+        _46 = spvBdaLoad(node + vec2u(8u, 0u));
+        if ((_46 != 0u) && (total < 100))
+        {
+            continue;
+        }
+        else
+        {
+            break;
+        }
+    }
+    _19.sum = total;
+    _19.tail = node;
+}
+
+@compute @workgroup_size(64, 1, 1)
+fn main()
+{
+    comp_main();
+}
