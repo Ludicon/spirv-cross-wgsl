@@ -1,0 +1,79 @@
+@group(1) @binding(0) var<storage, read> spvBdaArena1 : array<u32>;
+@group(1) @binding(1) var<storage, read> spvBdaArena2 : array<u32>;
+
+fn spvBdaLoad(p : vec2u) -> u32
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { return spvBdaArena1[i]; }
+        case 2u: { return spvBdaArena2[i]; }
+        default: { return 0u; }
+    }
+}
+
+fn spvBdaLoad_T_1(p : vec2u) -> T_1
+{
+    return T_1(spvBdaLoad_ptr_x2s8(p));
+}
+
+fn spvBdaLoad_ptr(p : vec2u) -> vec2u
+{
+    return vec2u(spvBdaLoad(p), spvBdaLoad(p + vec2u(4u, 0u)));
+}
+
+fn spvBdaLoad_ptr_x2s8(p : vec2u) -> array<vec2u, 2>
+{
+    var r : array<vec2u, 2>;
+    for (var i = 0u; i < 2u; i++)
+    {
+        r[i] = spvBdaLoad_ptr(p + vec2u(i * 8u, 0u));
+    }
+    return r;
+}
+
+struct T
+{
+    r : array<vec2u, 2>,
+}
+
+struct R
+{
+    x : f32,
+}
+
+struct S
+{
+    p : vec2u,
+    i : u32,
+    o : f32,
+}
+
+struct T_1
+{
+    r : array<vec2u, 2>,
+}
+
+struct P
+{
+    t : T_1,
+}
+
+@group(0) @binding(0) var<storage, read_write> _18 : S;
+
+fn comp_main()
+{
+    let _31 = spvBdaLoad_T_1(_18.p);
+    var _32 : T;
+    _32.r[0] = _31.r[0];
+    _32.r[1] = _31.r[1];
+    let t = _32;
+    let _40 = bitcast<f32>(spvBdaLoad(t.r[1]));
+    _18.o = _40;
+}
+
+@compute @workgroup_size(1, 1, 1)
+fn main()
+{
+    comp_main();
+}

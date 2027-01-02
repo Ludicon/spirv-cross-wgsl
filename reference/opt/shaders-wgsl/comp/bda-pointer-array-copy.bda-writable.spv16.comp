@@ -1,0 +1,189 @@
+@group(1) @binding(0) var<storage, read_write> spvBdaArena1 : array<u32>;
+@group(1) @binding(1) var<storage, read_write> spvBdaArena2 : array<u32>;
+
+fn spvBdaLoad(p : vec2u) -> u32
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { return spvBdaArena1[i]; }
+        case 2u: { return spvBdaArena2[i]; }
+        default: { return 0u; }
+    }
+}
+
+fn spvBdaStore(p : vec2u, v : u32)
+{
+    let i = p.x >> 2u;
+    switch p.y
+    {
+        case 1u: { spvBdaArena1[i] = v; }
+        case 2u: { spvBdaArena2[i] = v; }
+        default: {}
+    }
+}
+
+fn spvBdaLoad_ptr(p : vec2u) -> vec2u
+{
+    return vec2u(spvBdaLoad(p), spvBdaLoad(p + vec2u(4u, 0u)));
+}
+
+fn spvBdaLoad_ptr_x2s8(p : vec2u) -> array<vec2u, 2>
+{
+    var r : array<vec2u, 2>;
+    for (var i = 0u; i < 2u; i++)
+    {
+        r[i] = spvBdaLoad_ptr(p + vec2u(i * 8u, 0u));
+    }
+    return r;
+}
+
+fn spvBdaLoad_ptr_x3s8(p : vec2u) -> array<vec2u, 3>
+{
+    var r : array<vec2u, 3>;
+    for (var i = 0u; i < 3u; i++)
+    {
+        r[i] = spvBdaLoad_ptr(p + vec2u(i * 8u, 0u));
+    }
+    return r;
+}
+
+fn spvBdaStore_ptr(p : vec2u, v : vec2u)
+{
+    spvBdaStore(p, v.x);
+    spvBdaStore(p + vec2u(4u, 0u), v.y);
+}
+
+fn spvBdaStore_ptr_x3s8(p : vec2u, v : array<vec2u, 3>)
+{
+    for (var i = 0u; i < 3u; i++)
+    {
+        spvBdaStore_ptr(p + vec2u(i * 8u, 0u), v[i]);
+    }
+}
+
+fn spvBdaStore_ptr_x3s8_x2s24(p : vec2u, v : array<array<vec2u, 3>, 2>)
+{
+    for (var i = 0u; i < 2u; i++)
+    {
+        spvBdaStore_ptr_x3s8(p + vec2u(i * 24u, 0u), v[i]);
+    }
+}
+
+struct Ref
+{
+    x : f32,
+    count : u32,
+}
+
+struct SSBO
+{
+    table : vec2u,
+    index : u32,
+    result : f32,
+    refs : array<vec2u, 2>,
+}
+
+struct Table
+{
+    refs : array<vec2u, 2>,
+    grid : array<array<vec2u, 3>, 2>,
+}
+
+var<private> _139 : vec2u;
+
+@group(0) @binding(0) var<storage, read_write> _25 : SSBO;
+
+fn comp_main()
+{
+    var _135 : u32;
+    _135 = 0u;
+    var _41 : array<vec2u, 2>;
+    var loaded : array<vec2u, 2>;
+    loop
+    {
+        let _40 = spvBdaLoad_ptr_x2s8(_25.table);
+        _41[0] = _40[0];
+        _41[1] = _40[1];
+        loaded = _41;
+        let _44 = _135 + bitcast<u32>(1);
+        let _54 = bitcast<f32>(spvBdaLoad(loaded[_44 & 1u]));
+        _25.result += _54;
+        let _64 = spvBdaLoad(loaded[0] + vec2u(4u, 0u));
+        if (_64 > _44)
+        {
+            _135 = _44;
+        }
+        else
+        {
+            break;
+        }
+    }
+    var _72 : array<vec2u, 2>;
+    _72[0] = _41[0];
+    _72[1] = _41[1];
+    _25.refs = _72;
+    let _81 = _25.table + vec2u(16u, 0u);
+    let _149 = spvBdaLoad_ptr_x3s8(_81);
+    let _151 = spvBdaLoad_ptr_x3s8(_81 + vec2u(24u, 0u));
+    var _128 : array<vec2u, 3>;
+    _128[0] = _149[0];
+    _128[1] = _149[1];
+    _128[2] = _149[2];
+    let _126 = _128;
+    var _129 : array<vec2u, 3>;
+    _129[0] = _151[0];
+    _129[1] = _151[1];
+    _129[2] = _151[2];
+    var _127 = _129;
+    _127[_25.index] = loaded[1];
+    let _91 = _25.table;
+    let _132 = _127;
+    var _145 : array<vec2u, 3>;
+    _145[0] = _128[0];
+    _145[1] = _128[1];
+    _145[2] = _128[2];
+    var _146 : array<vec2u, 3>;
+    _146[0] = _132[0];
+    _146[1] = _132[1];
+    _146[2] = _132[2];
+    spvBdaStore_ptr_x3s8_x2s24(_91 + vec2u(16u, 0u), array<array<vec2u, 3>, 2>(_145, _146));
+    var _136 : u32;
+    var _137 : vec2u;
+    _137 = _139;
+    _136 = 0u;
+    var _115 : u32;
+    var _141 : vec2u;
+    loop
+    {
+        let _104 = _25.index;
+        let _105 = _136 < _104;
+        if (_105)
+        {
+            if (_136 > 2u)
+            {
+                _141 = _126[_136];
+            }
+            else
+            {
+                _141 = _137;
+            }
+            _115 = _136 + bitcast<u32>(1);
+            _137 = _141;
+            _136 = _115;
+            continue;
+        }
+        else
+        {
+            break;
+        }
+    }
+    let _118 = bitcast<f32>(spvBdaLoad(_137));
+    _25.result += _118;
+}
+
+@compute @workgroup_size(1, 1, 1)
+fn main()
+{
+    comp_main();
+}

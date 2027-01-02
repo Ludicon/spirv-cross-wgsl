@@ -1,0 +1,50 @@
+#version 450
+#extension GL_EXT_buffer_reference : require
+#extension GL_EXT_buffer_reference_uvec2 : require
+layout(local_size_x = 1) in;
+
+layout(buffer_reference, std430) buffer Ref
+{
+	float x;
+	uint count;
+};
+
+layout(buffer_reference, std430) buffer Table
+{
+	Ref refs[2];
+	Ref grid[2][3];
+};
+
+layout(set = 0, binding = 0, std430) buffer SSBO
+{
+	uvec2 table;
+	uint index;
+	float result;
+	Ref refs[2];
+};
+
+void main()
+{
+	// Arrays of references loaded in a loop, and used after it.
+	Ref loaded[2];
+	uint i = 0u;
+	do
+	{
+		loaded = Table(table).refs;
+		i++;
+		result += loaded[i & 1u].x;
+	} while (loaded[0].count > i);
+	refs = loaded;
+
+	// Arrays of arrays, loaded and stored as a whole.
+	Ref grid[2][3] = Table(table).grid;
+	grid[1][index] = loaded[1];
+	Table(table).grid = grid;
+
+	// A reference which is not initialized on all paths.
+	Ref last;
+	for (uint j = 0u; j < index; j++)
+		if (j > 2u)
+			last = grid[0][j];
+	result += last.x;
+}

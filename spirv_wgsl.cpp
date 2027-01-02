@@ -895,7 +895,8 @@ string CompilerWGSL::type_to_glsl(const SPIRType &type, uint32_t id)
 		return "vec2u";
 	}
 
-	if (type.pointer && type.parent_type)
+	// Arrays of physical pointers are also marked as pointers, like their elements.
+	if (type.pointer && type.parent_type && !is_array(type))
 		return type_to_glsl(get<SPIRType>(type.parent_type), id);
 
 	if (!type.array.empty())
@@ -1011,6 +1012,10 @@ bool CompilerWGSL::is_depth_texture(uint32_t id)
 {
 	if (auto *combined = maybe_get<SPIRCombinedImageSampler>(id))
 		id = combined->image;
+
+	// Elements of one resource table array can be used both with and without a depth comparison.
+	if (resource_table_ids.count(id))
+		return is_comparison_resource(id);
 
 	if (is_depth_image(id))
 		return true;
@@ -2685,8 +2690,10 @@ void CompilerWGSL::emit_constants_and_structs()
 		{
 			auto &undef = id.get<SPIRUndef>();
 			auto &type = get<SPIRType>(undef.basetype);
-			if (type.basetype == SPIRType::Void || type_is_top_level_block(type) || type.pointer ||
-			    type_is_opaque_value(type))
+			// Buffer device addresses are values, unlike other pointers.
+			bool is_address = type.pointer && type.storage == StorageClassPhysicalStorageBuffer;
+			if (!is_address && (type.basetype == SPIRType::Void || type_is_top_level_block(type) || type.pointer ||
+			                    type_is_opaque_value(type)))
 				continue;
 			statement("var<private> ", to_name(undef.self), " : ", type_to_glsl(type), ";");
 			emitted = true;
@@ -2990,9 +2997,19 @@ void CompilerWGSL::analyze_resource_table_comparisons()
 		}
 
 		CompilerWGSL &wgsl;
+		// Everything a value comes from, and the values which have the same type as each other.
 		unordered_map<uint32_t, SmallVector<uint32_t>> sources;
+		unordered_map<uint32_t, SmallVector<uint32_t>> aliases;
+		unordered_map<uint32_t, pair<uint32_t, uint32_t>> sampled_images;
 		unordered_set<uint32_t> chains;
 		SmallVector<uint32_t> dref_sampled_images;
+
+		void add_alias(uint32_t id, uint32_t source)
+		{
+			sources[id].push_back(source);
+			aliases[id].push_back(source);
+			aliases[source].push_back(id);
+		}
 
 		bool handle(Op opcode, const uint32_t *args, uint32_t length) override
 		{
@@ -3007,12 +3024,13 @@ void CompilerWGSL::analyze_resource_table_comparisons()
 			case OpLoad:
 			case OpCopyObject:
 				if (length >= 3)
-					sources[args[1]].push_back(args[2]);
+					add_alias(args[1], args[2]);
 				break;
 
 			case OpSampledImage:
 				if (length >= 4)
 				{
+					sampled_images[args[1]] = { args[2], args[3] };
 					sources[args[1]].push_back(args[2]);
 					sources[args[1]].push_back(args[3]);
 				}
@@ -3044,7 +3062,7 @@ void CompilerWGSL::analyze_resource_table_comparisons()
 				return false;
 			auto &func = wgsl.get<SPIRFunction>(args[2]);
 			for (uint32_t i = 3; i < length && i - 3 < uint32_t(func.arguments.size()); i++)
-				sources[func.arguments[i - 3].id].push_back(args[i]);
+				add_alias(func.arguments[i - 3].id, args[i]);
 			return true;
 		}
 	};
@@ -3076,7 +3094,8 @@ void CompilerWGSL::analyze_resource_table_comparisons()
 		}
 	}
 
-	// Everything a depth comparison reads from is a comparison resource.
+	// The image and sampler of a depth comparison are comparison resources, and so is everything which has to have the
+	// same type, e.g. another load from the same access chain.
 	SmallVector<uint32_t> stack = handler.dref_sampled_images;
 	unordered_set<uint32_t> visited;
 	while (!stack.empty())
@@ -3087,10 +3106,16 @@ void CompilerWGSL::analyze_resource_table_comparisons()
 			continue;
 		if (resource_table_ids.count(id))
 			resource_table_comparison_ids.insert(id);
-		auto itr = handler.sources.find(id);
-		if (itr != handler.sources.end())
-			for (auto src : itr->second)
-				stack.push_back(src);
+		auto itr = handler.aliases.find(id);
+		if (itr != handler.aliases.end())
+			for (auto alias : itr->second)
+				stack.push_back(alias);
+		auto sampled_itr = handler.sampled_images.find(id);
+		if (sampled_itr != handler.sampled_images.end())
+		{
+			stack.push_back(sampled_itr->second.first);
+			stack.push_back(sampled_itr->second.second);
+		}
 	}
 }
 
@@ -4167,6 +4192,15 @@ string CompilerWGSL::to_function_args(const TextureFunctionArguments &args, bool
 			arglist.push_back(to_expression(args.component));
 		else
 			arglist.push_back("0");
+	}
+
+	if (!args.dref)
+	{
+		auto *combined = maybe_get<SPIRCombinedImageSampler>(img);
+		if (combined && is_comparison_sampler(combined->sampler))
+			SPIRV_CROSS_THROW("Using one sampler both with and without a depth comparison is not supported in WGSL.");
+		if (depth && (args.grad_x || (args.bias && implicit_lod)))
+			SPIRV_CROSS_THROW("Sampling a depth texture with a bias or explicit gradients is not supported in WGSL.");
 	}
 
 	arglist.push_back(to_image_expression(img));
